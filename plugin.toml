@@ -1,0 +1,15 @@
+id          = "volume-mixer"
+name        = "Volume Mixer"
+icon        = "faders-horizontal"
+size        = "large"
+run         = ["python", "main.py"]
+mode        = "live"
+page_size   = [620, 420]
+hotkey      = "ctrl+alt+KeyV"
+description = "Per-app Windows audio mixer with actual app icons, live VU peak meters, smart ducking, and taskbar quick-controls"
+author      = "Oscar"
+version     = "1.0.0"
+
+[taskbar]
+preview_width = 300
+popup_width   = 420

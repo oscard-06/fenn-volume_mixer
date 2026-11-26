@@ -1,0 +1,281 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-label="Volume Mixer plugin shown with 2-column expanded Notch Page, Taskbar hover preview with real app icons, and sticky pinned taskbar pill">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#090b10"/>
+      <stop offset="50%" stop-color="#10131c"/>
+      <stop offset="100%" stop-color="#0b0d13"/>
+    </linearGradient>
+    <radialGradient id="glowViolet" cx="20%" cy="18%" r="52%">
+      <stop offset="0%" stop-color="#7c5cff" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#7c5cff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowTeal" cx="84%" cy="76%" r="50%">
+      <stop offset="0%" stop-color="#14b8a6" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#14b8a6" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#22252e" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#161820" stop-opacity="0.98"/>
+    </linearGradient>
+    <linearGradient id="cardBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2c303b" stop-opacity="0.76"/>
+      <stop offset="100%" stop-color="#22252e" stop-opacity="0.78"/>
+    </linearGradient>
+  </defs>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+    <!-- Backdrop -->
+    <rect width="960" height="520" rx="20" fill="url(#bg)"/>
+    <rect width="960" height="520" rx="20" fill="url(#glowViolet)"/>
+    <rect width="960" height="520" rx="20" fill="url(#glowTeal)"/>
+    <rect x="0.5" y="0.5" width="959" height="519" rx="19.5" fill="none" stroke="#ffffff" stroke-opacity="0.09"/>
+
+    <!-- Top Fenn Collapsed Notch Pill -->
+    <g transform="translate(344, 14)">
+      <rect width="272" height="28" rx="14" fill="#151720" stroke="#ffffff" stroke-opacity="0.14"/>
+      <circle cx="18" cy="14" r="4" fill="#7c5cff"/>
+      <text x="30" y="18" fill="#e8ebf2" font-size="11" font-weight="600">21:44</text>
+      <rect x="74" y="7" width="1" height="14" fill="#ffffff" fill-opacity="0.12"/>
+      <circle cx="88" cy="14" r="3.5" fill="#22c55e"/>
+      <text x="98" y="18" fill="#cfd5e2" font-size="11" font-weight="600">68%</text>
+      <text x="128" y="18" fill="#8b94a5" font-size="10.5">Speakers</text>
+      <circle cx="186" cy="14" r="3.5" fill="#14b8a6"/>
+      <text x="196" y="18" fill="#5eead4" font-size="10.5" font-weight="600">2 playing</text>
+    </g>
+
+    <!-- Left: Expanded Notch Page (620x420 scale) -->
+    <g transform="translate(24, 54)">
+      <rect width="600" height="404" rx="18" fill="url(#glass)" stroke="#ffffff" stroke-opacity="0.13"/>
+
+      <!-- Page Header -->
+      <path d="M24 22 L18 22 M21 19 L18 22 L21 25" fill="none" stroke="#a6adbb" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="36" y="26" fill="#f3f5f9" font-size="13.5" font-weight="600">Volume Mixer</text>
+      <g fill="#ffffff" fill-opacity="0.07">
+        <circle cx="496" cy="22" r="10"/>
+        <circle cx="524" cy="22" r="10"/>
+        <circle cx="552" cy="22" r="10"/>
+        <circle cx="580" cy="22" r="10"/>
+      </g>
+      <g fill="none" stroke="#b9c0ce" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+        <!-- refresh -->
+        <path d="M492.5 21 A3.8 3.8 0 1 1 498.5 25"/>
+        <!-- unmute all -->
+        <path d="M519 23.5 L521.5 23.5 L525 26.2 L525 17.8 L521.5 20.5 L519 20.5 Z"/>
+        <!-- settings gear -->
+        <circle cx="552" cy="22" r="3.3"/>
+        <!-- reset -->
+        <path d="M583.5 21 A3.8 3.8 0 1 0 577.5 25"/>
+      </g>
+
+      <!-- Hero Grid Row (Master Output + Smart Focus & Ducking) -->
+      <!-- Master Output Card -->
+      <g transform="translate(14, 42)">
+        <rect width="282" height="92" rx="12" fill="url(#cardBg)" stroke="#ffffff" stroke-opacity="0.09"/>
+        <circle cx="22" cy="24" r="11" fill="#7c5cff" fill-opacity="0.22"/>
+        <path d="M18 25.5 L20.5 25.5 L24 28.2 L24 19.8 L20.5 22.5 L18 22.5 Z" fill="#a78bfa"/>
+        <text x="40" y="21" fill="#f2f4f8" font-size="11.5" font-weight="600">Speakers (Realtek Audio)</text>
+        <text x="40" y="34" fill="#8d95a6" font-size="9.5">2 playing · 4 active streams</text>
+        <text x="270" y="27" text-anchor="end" fill="#f2f4f8" font-size="15" font-weight="700" font-family="'Cascadia Mono', Consolas, monospace">68%</text>
+
+        <!-- Mute + Slider -->
+        <circle cx="22" cy="56" r="11" fill="#ffffff" fill-opacity="0.08"/>
+        <path d="M18 57.5 L20.5 57.5 L23.5 60 L23.5 52 L20.5 54.5 L18 54.5 Z" fill="#cfd5e2"/>
+        <rect x="42" y="53" width="228" height="5" rx="2.5" fill="#ffffff" fill-opacity="0.14"/>
+        <rect x="42" y="53" width="155" height="5" rx="2.5" fill="#7c5cff"/>
+        <circle cx="197" cy="55.5" r="6" fill="#f8fafc" stroke="#7c5cff" stroke-width="2"/>
+
+        <!-- Live Master VU Strip -->
+        <rect x="12" y="76" width="258" height="5" rx="2.5" fill="#ffffff" fill-opacity="0.1"/>
+        <rect x="12" y="76" width="175" height="5" rx="2.5" fill="#ffffff" fill-opacity="0.24"/>
+        <rect x="12" y="76" width="118" height="5" rx="2.5" fill="#22c55e"/>
+      </g>
+
+      <!-- Smart Focus & Ducking Card -->
+      <g transform="translate(304, 42)">
+        <rect width="282" height="92" rx="12" fill="url(#cardBg)" stroke="#ffffff" stroke-opacity="0.09"/>
+        <circle cx="22" cy="24" r="11" fill="#14b8a6" fill-opacity="0.22"/>
+        <path d="M16 24 L19 20 L22 28 L25 19 L28 24" fill="none" stroke="#2dd4bf" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="40" y="21" fill="#f2f4f8" font-size="11.5" font-weight="600">Smart Focus &amp; Ducking</text>
+        <text x="40" y="34" fill="#2dd4bf" font-size="9.5">Keeps 2 pinned app(s) full; dims rest -50%</text>
+        <!-- Toggle ON -->
+        <rect x="234" y="15" width="34" height="18" rx="9" fill="#7c5cff"/>
+        <circle cx="259" cy="24" r="6.5" fill="#ffffff"/>
+
+        <!-- Attenuation Chips -->
+        <text x="14" y="69" fill="#8d95a6" font-size="10">Attenuation</text>
+        <rect x="148" y="54" width="38" height="22" rx="11" fill="#ffffff" fill-opacity="0.08"/>
+        <text x="167" y="69" text-anchor="middle" fill="#cbd5e1" font-size="10" font-weight="600">-30%</text>
+        <rect x="190" y="54" width="38" height="22" rx="11" fill="#7c5cff"/>
+        <text x="209" y="69" text-anchor="middle" fill="#ffffff" font-size="10" font-weight="600">-50%</text>
+        <rect x="232" y="54" width="38" height="22" rx="11" fill="#ffffff" fill-opacity="0.08"/>
+        <text x="251" y="69" text-anchor="middle" fill="#cbd5e1" font-size="10" font-weight="600">-70%</text>
+      </g>
+
+      <!-- Filter Chips + Search Bar -->
+      <g transform="translate(14, 144)">
+        <rect x="0" y="0" width="44" height="24" rx="12" fill="#7c5cff"/>
+        <text x="22" y="16" text-anchor="middle" fill="#ffffff" font-size="10.5" font-weight="600">All</text>
+        <rect x="50" y="0" width="58" height="24" rx="12" fill="#ffffff" fill-opacity="0.07"/>
+        <text x="79" y="16" text-anchor="middle" fill="#b8c0cf" font-size="10.5" font-weight="600">Playing</text>
+        <rect x="114" y="0" width="58" height="24" rx="12" fill="#ffffff" fill-opacity="0.07"/>
+        <text x="143" y="16" text-anchor="middle" fill="#b8c0cf" font-size="10.5" font-weight="600">Pinned</text>
+        <rect x="178" y="0" width="56" height="24" rx="12" fill="#ffffff" fill-opacity="0.07"/>
+        <text x="206" y="16" text-anchor="middle" fill="#b8c0cf" font-size="10.5" font-weight="600">Muted</text>
+
+        <rect x="404" y="0" width="168" height="24" rx="8" fill="#13161f" stroke="#ffffff" stroke-opacity="0.1"/>
+        <text x="416" y="16" fill="#6f7889" font-size="10.5">Filter apps…</text>
+      </g>
+
+      <!-- Section Header -->
+      <text x="16" y="185" fill="#8b94a5" font-size="9.5" font-weight="700" letter-spacing="0.4">ALL (4)</text>
+      <text x="584" y="185" text-anchor="end" fill="#8b94a5" font-size="9.5">2/3 bar pins</text>
+
+      <!-- App Grid (2x2) -->
+      <!-- Card 1: Spotify (Pinned #1, Playing) -->
+      <g transform="translate(14, 194)">
+        <rect width="282" height="92" rx="12" fill="url(#cardBg)" stroke="#ffffff" stroke-opacity="0.10"/>
+        <rect x="12" y="12" width="26" height="26" rx="7" fill="#1db954"/>
+        <path d="M18 21 Q25 18.5 31 22 M19 25 Q25 23 30 25.5 M20 29 Q25 27.5 29 29" fill="none" stroke="#0b0d13" stroke-width="2" stroke-linecap="round"/>
+        <text x="46" y="23" fill="#f2f4f8" font-size="11.5" font-weight="600">Spotify</text>
+        <text x="46" y="36" fill="#22c55e" font-size="9.5">Playing · Pinned #1</text>
+        <text x="200" y="29" text-anchor="end" fill="#22c55e" font-size="12" font-weight="700" font-family="'Cascadia Mono', Consolas, monospace">80%</text>
+        <circle cx="224" cy="24" r="10" fill="#7c5cff"/>
+        <circle cx="224" cy="24" r="3.2" fill="#ffffff"/>
+        <circle cx="256" cy="24" r="10" fill="#ffffff" fill-opacity="0.08"/>
+        <path d="M252.5 25.5 L254.5 25.5 L257.5 27.8 L257.5 20.2 L254.5 22.5 L252.5 22.5 Z" fill="#cbd5e1"/>
+        <rect x="12" y="54" width="258" height="5" rx="2.5" fill="#ffffff" fill-opacity="0.14"/>
+        <rect x="12" y="54" width="206" height="5" rx="2.5" fill="#7c5cff"/>
+        <circle cx="218" cy="56.5" r="5.5" fill="#f8fafc" stroke="#7c5cff" stroke-width="2"/>
+        <rect x="12" y="74" width="258" height="4" rx="2" fill="#ffffff" fill-opacity="0.10"/>
+        <rect x="12" y="74" width="142" height="4" rx="2" fill="#22c55e"/>
+      </g>
+
+      <!-- Card 2: Discord (Pinned #2, Playing) -->
+      <g transform="translate(304, 194)">
+        <rect width="282" height="92" rx="12" fill="url(#cardBg)" stroke="#ffffff" stroke-opacity="0.10"/>
+        <rect x="12" y="12" width="26" height="26" rx="7" fill="#5865f2"/>
+        <circle cx="21" cy="25" r="2.2" fill="#ffffff"/>
+        <circle cx="29" cy="25" r="2.2" fill="#ffffff"/>
+        <text x="46" y="23" fill="#f2f4f8" font-size="11.5" font-weight="600">Discord</text>
+        <text x="46" y="36" fill="#22c55e" font-size="9.5">Playing · Pinned #2</text>
+        <text x="200" y="29" text-anchor="end" fill="#a78bfa" font-size="12" font-weight="700" font-family="'Cascadia Mono', Consolas, monospace">100%</text>
+        <circle cx="224" cy="24" r="10" fill="#7c5cff"/>
+        <circle cx="224" cy="24" r="3.2" fill="#ffffff"/>
+        <circle cx="256" cy="24" r="10" fill="#ffffff" fill-opacity="0.08"/>
+        <path d="M252.5 25.5 L254.5 25.5 L257.5 27.8 L257.5 20.2 L254.5 22.5 L252.5 22.5 Z" fill="#cbd5e1"/>
+        <rect x="12" y="54" width="258" height="5" rx="2.5" fill="#7c5cff"/>
+        <circle cx="264" cy="56.5" r="5.5" fill="#f8fafc" stroke="#7c5cff" stroke-width="2"/>
+        <rect x="12" y="74" width="258" height="4" rx="2" fill="#ffffff" fill-opacity="0.10"/>
+        <rect x="12" y="74" width="98" height="4" rx="2" fill="#22c55e"/>
+      </g>
+
+      <!-- Card 3: Google Chrome (Ducked) -->
+      <g transform="translate(14, 294)">
+        <rect width="282" height="92" rx="12" fill="url(#cardBg)" stroke="#ffffff" stroke-opacity="0.09"/>
+        <circle cx="25" cy="25" r="12" fill="#ea4335"/>
+        <circle cx="25" cy="25" r="5.5" fill="#ffffff"/>
+        <circle cx="25" cy="25" r="3.8" fill="#4285f4"/>
+        <text x="46" y="23" fill="#f2f4f8" font-size="11.5" font-weight="600">Google Chrome</text>
+        <text x="46" y="36" fill="#fb923c" font-size="9.5">Ducked</text>
+        <text x="200" y="29" text-anchor="end" fill="#fb923c" font-size="12" font-weight="700" font-family="'Cascadia Mono', Consolas, monospace">30%</text>
+        <circle cx="224" cy="24" r="10" fill="#ffffff" fill-opacity="0.08"/>
+        <circle cx="224" cy="24" r="3" fill="none" stroke="#9ea6b5" stroke-width="1.3"/>
+        <circle cx="256" cy="24" r="10" fill="#ffffff" fill-opacity="0.08"/>
+        <path d="M252.5 25.5 L254.5 25.5 L257.5 27.8 L257.5 20.2 L254.5 22.5 L252.5 22.5 Z" fill="#cbd5e1"/>
+        <rect x="12" y="54" width="258" height="5" rx="2.5" fill="#ffffff" fill-opacity="0.14"/>
+        <rect x="12" y="54" width="77" height="5" rx="2.5" fill="#7c5cff"/>
+        <circle cx="89" cy="56.5" r="5.5" fill="#f8fafc" stroke="#7c5cff" stroke-width="2"/>
+        <rect x="12" y="74" width="258" height="4" rx="2" fill="#ffffff" fill-opacity="0.10"/>
+        <rect x="12" y="74" width="77" height="4" rx="2" fill="#f97316" fill-opacity="0.55"/>
+      </g>
+
+      <!-- Card 4: System Sounds (Muted) -->
+      <g transform="translate(304, 294)">
+        <rect width="282" height="92" rx="12" fill="url(#cardBg)" stroke="#ffffff" stroke-opacity="0.09"/>
+        <rect x="12" y="12" width="26" height="26" rx="7" fill="#2563eb" fill-opacity="0.28"/>
+        <path d="M20 29 L20 20 L29 18 L29 27" fill="none" stroke="#60a5fa" stroke-width="1.8" stroke-linecap="round"/>
+        <circle cx="19" cy="29" r="2" fill="#60a5fa"/>
+        <text x="46" y="23" fill="#f2f4f8" font-size="11.5" font-weight="600">System Sounds</text>
+        <text x="46" y="36" fill="#f87171" font-size="9.5">Muted</text>
+        <text x="200" y="29" text-anchor="end" fill="#f87171" font-size="12" font-weight="700" font-family="'Cascadia Mono', Consolas, monospace">Mute</text>
+        <circle cx="224" cy="24" r="10" fill="#ffffff" fill-opacity="0.08"/>
+        <circle cx="224" cy="24" r="3" fill="none" stroke="#9ea6b5" stroke-width="1.3"/>
+        <circle cx="256" cy="24" r="10" fill="#7c5cff"/>
+        <path d="M253 21 L259 27 M259 21 L253 27" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/>
+        <rect x="12" y="54" width="258" height="5" rx="2.5" fill="#ffffff" fill-opacity="0.14"/>
+        <circle cx="242" cy="56.5" r="5.5" fill="#cbd5e1"/>
+        <rect x="12" y="74" width="258" height="4" rx="2" fill="#ef4444" fill-opacity="0.28"/>
+      </g>
+    </g>
+
+    <!-- Right: Taskbar Hover Preview + Sticky Pinned Bar -->
+    <g transform="translate(646, 86)">
+      <rect width="290" height="314" rx="16" fill="url(#glass)" stroke="#ffffff" stroke-opacity="0.14"/>
+      <text x="16" y="28" fill="#f3f5f9" font-size="12" font-weight="700">Speakers (Realtek Audio)</text>
+      <text x="16" y="42" fill="#2dd4bf" font-size="9.5">Ducking -50% active · 2 playing</text>
+      <text x="274" y="33" text-anchor="end" fill="#f3f5f9" font-size="14" font-weight="700" font-family="'Cascadia Mono', Consolas, monospace">68%</text>
+      <rect x="16" y="54" width="258" height="6" rx="3" fill="#ffffff" fill-opacity="0.12"/>
+      <rect x="16" y="54" width="175" height="6" rx="3" fill="#ffffff" fill-opacity="0.24"/>
+      <rect x="16" y="54" width="124" height="6" rx="3" fill="#22c55e"/>
+      <rect x="16" y="72" width="258" height="1" fill="#ffffff" fill-opacity="0.09"/>
+
+      <!-- Preview App Rows with Real Icons (Flat aligned rows + full-width bars) -->
+      <!-- Row 1: Spotify -->
+      <g transform="translate(16, 86)">
+        <rect width="18" height="18" rx="4.5" fill="#1db954"/>
+        <text x="26" y="13" fill="#f2f4f8" font-size="10.5" font-weight="600">Spotify</text>
+        <text x="258" y="13" text-anchor="end" fill="#22c55e" font-size="10.5" font-family="'Cascadia Mono', Consolas, monospace">80%</text>
+        <rect x="0" y="23" width="258" height="4" rx="2" fill="#ffffff" fill-opacity="0.11"/>
+        <rect x="0" y="23" width="146" height="4" rx="2" fill="#22c55e"/>
+      </g>
+      <!-- Row 2: Discord -->
+      <g transform="translate(16, 126)">
+        <rect width="18" height="18" rx="4.5" fill="#5865f2"/>
+        <text x="26" y="13" fill="#f2f4f8" font-size="10.5" font-weight="600">Discord</text>
+        <text x="258" y="13" text-anchor="end" fill="#a78bfa" font-size="10.5" font-family="'Cascadia Mono', Consolas, monospace">100%</text>
+        <rect x="0" y="23" width="258" height="4" rx="2" fill="#ffffff" fill-opacity="0.11"/>
+        <rect x="0" y="23" width="102" height="4" rx="2" fill="#22c55e"/>
+      </g>
+      <!-- Row 3: Google Chrome -->
+      <g transform="translate(16, 166)">
+        <circle cx="9" cy="9" r="9" fill="#ea4335"/>
+        <circle cx="9" cy="9" r="3.8" fill="#4285f4"/>
+        <text x="26" y="13" fill="#d3d9e3" font-size="10.5">Google Chrome</text>
+        <text x="258" y="13" text-anchor="end" fill="#fb923c" font-size="10.5" font-family="'Cascadia Mono', Consolas, monospace">30%</text>
+        <rect x="0" y="23" width="258" height="4" rx="2" fill="#ffffff" fill-opacity="0.11"/>
+        <rect x="0" y="23" width="77" height="4" rx="2" fill="#f97316" fill-opacity="0.65"/>
+      </g>
+      <!-- Row 4: System Sounds -->
+      <g transform="translate(16, 206)">
+        <rect width="18" height="18" rx="4.5" fill="#2563eb" fill-opacity="0.35"/>
+        <text x="26" y="13" fill="#d3d9e3" font-size="10.5">System Sounds</text>
+        <text x="258" y="13" text-anchor="end" fill="#f87171" font-size="10.5" font-family="'Cascadia Mono', Consolas, monospace">Mute</text>
+        <rect x="0" y="23" width="258" height="4" rx="2" fill="#ef4444" fill-opacity="0.28"/>
+      </g>
+
+      <text x="16" y="294" fill="#8b94a5" font-size="9.5">Scroll wheel adjusts Master · Click to mix</text>
+    </g>
+
+    <!-- Bottom Taskbar Item with Master + Sticky Pinned Real App Icons -->
+    <g transform="translate(646, 418)">
+      <rect width="290" height="40" rx="11" fill="#171923" stroke="#ffffff" stroke-opacity="0.15"/>
+      <!-- Master -->
+      <circle cx="20" cy="18" r="3.5" fill="#2dd4bf"/>
+      <text x="28" y="22" fill="#f3f5f9" font-size="11.5" font-weight="600">68%</text>
+      <rect x="14" y="29" width="40" height="3" rx="1.5" fill="#2dd4bf"/>
+      <!-- Pin 1 (Spotify real icon) -->
+      <rect x="68" y="10" width="14" height="14" rx="4" fill="#1db954"/>
+      <text x="86" y="21" fill="#e5e7eb" font-size="11" font-weight="600">80%</text>
+      <rect x="68" y="29" width="42" height="3" rx="1.5" fill="#22c55e"/>
+      <!-- Pin 2 (Discord real icon) -->
+      <rect x="122" y="10" width="14" height="14" rx="4" fill="#5865f2"/>
+      <text x="140" y="21" fill="#e5e7eb" font-size="11" font-weight="600">100%</text>
+      <rect x="122" y="29" width="48" height="3" rx="1.5" fill="#7c5cff"/>
+      <!-- Pin 3 Standby (Chrome real icon) -->
+      <circle cx="190" cy="17" r="6.5" fill="#ea4335" fill-opacity="0.7"/>
+      <circle cx="190" cy="17" r="2.6" fill="#4285f4"/>
+      <text x="201" y="21" fill="#9ca3af" fill-opacity="0.65" font-size="11">—</text>
+      <text x="274" y="22" text-anchor="end" fill="#6f7889" font-size="10">21:44</text>
+    </g>
+  </g>
+</svg>

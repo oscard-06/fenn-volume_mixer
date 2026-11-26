@@ -1,0 +1,178 @@
+<div align="center">
+
+# Volume Mixer for Fenn
+
+**Full Windows per-app audio control without leaving your workflow.**  
+Real application icons, live green/amber VU peak meters, sticky taskbar pins, scroll-wheel master control, and one-click Smart Ducking — built natively in pure Python stdlib.
+
+[![Version](https://img.shields.io/badge/Version-1.0.0-7C5CFF?style=flat-square)](#versioning)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=flat-square)](https://www.microsoft.com/windows)
+[![Python](https://img.shields.io/badge/Python-3.8%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![Dependencies](https://img.shields.io/badge/Dependencies-Zero%20(stdlib%20only)-2EA043?style=flat-square)](#quick-start)
+[![Fenn](https://img.shields.io/badge/Fenn-0.6.1%2B%20Taskbar%20%2B%20Notch-7C5CFF?style=flat-square)](https://fenn.click)
+[![Licence](https://img.shields.io/badge/Licence-MIT-lightgrey?style=flat-square)](LICENSE)
+
+<br/>
+
+![Volume Mixer overview showing 2-column expanded Notch Page, Taskbar hover preview with real app icons, and sticky taskbar pill](assets/showcase.svg)
+
+</div>
+
+---
+
+## Why install Volume Mixer?
+
+Windows hides per-app volume sliders behind Settings menus or multi-click system flyouts. **Volume Mixer** places your active playback device and every running app stream directly on your Fenn taskbar and floating notch, updating `%` readouts at pointer speed with zero third-party `pip` installs or background tray bloat.
+
+> [!NOTE]
+> **Platform scope:** Built exclusively for **Windows 10 / 11** Core Audio (`WASAPI`). Audio device and session control runs completely offline using standard Win32 COM and GDI/Shell APIs through `ctypes`.
+
+### What makes it click
+
+- **Actual application icons**: Extracts crisp 32-bit ARGB PNG icons straight from running `.exe` binaries, unplated MSIX / Microsoft Store `AppxManifest.xml` logos, and Windows audio DLL resources (`System Sounds`).
+- **Live VU peak meters**: Overlaid green, amber, and clipping red peak bars animate beside volume tracks whenever a preview, popup, or notch page is open, falling back to a low-overhead idle heartbeat when closed.
+- **Smooth live percentage readouts**: Anchors slider thumbs properly during pointer drags while streaming `%` updates in real time without COM stalling or thumb snap-back — plus automatic unmuting when dragging or scrolling up from mute.
+- **Sticky taskbar pinning (up to 3 apps)**: Pin your core apps in place beside Master volume; standby segments remain anchored and dimmed if an app pauses or restarts its audio stream, with version-proof keys that survive updater bumps (`Discord`, `Spotify`, `Chrome`, Store apps).
+- **Anti-jump open UI**: Card ordering freezes seamlessly while the taskbar popup or notch page is open so mute/pin controls stay put even when background apps start or stop playing.
+- **Smart Focus & Duck Others**: Keep pinned priority apps at full level while dimming background apps by `-30%`, `-50%`, or `-70%`, automatically restoring saved baseline volumes when toggled off or on shutdown.
+
+<div align="center">
+
+![Adaptive Notch tile layouts across small arc dial, wide focused app strip, large mini-mix, and sticky taskbar pill](assets/tiles.svg)
+
+</div>
+
+---
+
+## Capabilities & surface breakdown
+
+| Surface / Engine | Live telemetry & controls | Key behaviours |
+| :--- | :--- | :--- |
+| **Taskbar Pill** | Master `%` + up to `3` sticky pinned apps displaying real `.exe` icons & levels | **Wheel scroll** adjusts Master (`±4%` per notch + touchpad fraction accumulation); **middle-click** toggles Master mute; **right-click menu** exposes Mute, Duck Others, Sound Settings, Unmute All & Reset |
+| **Taskbar Hover Preview** | Default playback device name, Master `%` + VU bar, top `6` active/pinned apps | Shows extracted `.exe` icons (`20 px`), status-tinted `%` readouts, and live VU peak strips on hover (`300 pt`) |
+| **Taskbar Click Popup** | Master card, Duck Others toggle & cycle (`-30%` / `-50%` / `-70%`), filter chips, scrollable per-app cards | Header quick actions (`Duck Others`, `Unmute All`, `Open Full Mixer`), sticky section counts (`2/3 bar pins`), interactive sliders, pin & mute buttons (`420 pt`) |
+| **Notch Tiles** | Responsive `small`, `wide`, and `large` layouts | **Small**: radial arc dial + green live-audio dot · **Wide**: top app `.exe` icon + VU bar · **Large**: Master + top 2 live streams |
+| **Notch Page (`Ctrl+Alt+V`)** | Adaptive `2`-column (`>= 480 pt`) / `1`-column mixer dashboard + search box | Live filter tabs (`All`, `Playing`, `Pinned`, `Muted`), real-time search input, attenuation chip selector, and Windows Sound Settings shortcut (`620×420`) |
+| **Pure Stdlib WASAPI** | `IMMDeviceEnumerator`, `IAudioEndpointVolume`, `IAudioSessionManager2`, `IAudioMeterInformation` | Automatically follows default playback device switches (e.g. speakers to headphones) and groups multi-process browser/Electron streams |
+
+<details>
+<summary><strong>WASAPI engine & icon extraction notes</strong></summary>
+
+1. **Grouped browser & Electron audio**: Chrome, Edge, Discord, Steam, and Electron apps routinely spawn multiple WASAPI audio sessions per app. Volume Mixer groups sessions sharing a canonical executable path so moving one slider controls all subprocess streams together and displays their combined peak level.
+2. **Version-proof persistent pins**: Paths under Electron/Squirrel folders (such as `\app-1.0.9270\Discord.exe`) or Microsoft Store `WindowsApps` package folders have version segments normalised before generating `app_key`, keeping pins intact across updates.
+3. **Real icon fallback chain**: Extracts `48×48` 32-bit ARGB bitmaps via `PrivateExtractIconsW` / `SHGetFileInfoW` (synthesising transparency from `hbmMask` on legacy icons), resolves unplated `AppxManifest.xml` logo assets for Store packages, parses `@%SystemRoot%\System32\AudioSrv.Dll,-203` for `System Sounds`, and falls back to curated Phosphor icons only for protected headless system PIDs.
+4. **Windows Sound Settings integration**: Selecting **Windows Sound Settings** in the notch header actions or taskbar context menu opens `ms-settings:sound` directly so you can switch default output hardware cleanly without unsupported undocumented COM hacks.
+
+</details>
+
+---
+
+## Sticky pinning, smooth dragging & Smart Ducking
+
+<div align="center">
+
+![Volume Mixer ergonomic behaviour: anchored zero-lag slider drags, sticky pinned taskbar slots, and Duck Others focus mode](assets/controls.svg)
+
+</div>
+
+Every mixer preference saves cleanly inside `%APPDATA%\Fenn\plugin-data\volume-mixer\settings.json`:
+
+- **Pinned order & standby mode**: Pinning an app saves display metadata so standby slots stay cleanly ordered in the taskbar (`1–3`) if the app closes or resets its audio stream; switch to the **Pinned** tab anytime to inspect or unpin standby entries.
+- **Duck Others baseline safety**: Toggling Duck Others stores each non-system, unpinned app's exact baseline volume in `settings.json` (`pre_duck_volumes`). Pinning or manually adjusting a ducked app releases it cleanly without fighting user edits, and disabling Duck Others or exiting Fenn (`shutdown`) restores all saved baselines.
+- **Fast local drag path**: Slider drags (`change` events) update snapshots in memory while throttling hardware COM writes cleanly (~`40 Hz`), syncing committed positions on release (`commit`).
+
+### Controls & shortcuts
+
+- **`Ctrl+Alt+V`**: Open the expanded Volume Mixer **Notch Page** directly (`hotkey = "ctrl+alt+KeyV"`).
+- **Taskbar scroll wheel**: Step Master volume smoothly (`±4%` per notch, accumulating fractional precision touchpad deltas; scrolling up from mute unmutes automatically).
+- **Taskbar middle-click**: Toggle Master output mute without opening the popup.
+- **Taskbar right-click menu**: Quick access to **Mute / Unmute Master**, **Duck Others**, **Unmute All Apps**, **Open Full Mixer**, **Windows Sound Settings**, and **Reset All Apps to 100%**.
+
+---
+
+## Quick start
+
+Requires **Windows 10/11**, [**Fenn 0.6.1+**](https://fenn.click) (Taskbar + Notch support), and **Python 3.8+** (`python` on `PATH` or Fenn's bundled Python runtime). Zero `pip install` needed.
+
+### Install into Fenn
+
+```powershell
+git clone https://github.com/oscard-06/fenn-volume_mixer.git "$env:APPDATA\Fenn\plugins\volume-mixer"
+```
+
+Or install directly from the [GitHub Releases](https://github.com/oscard-06/fenn-volume_mixer/releases) page (download the `v1.0.0` source archive and drop it onto Fenn's Notch or Plugins page). Restart Fenn (or reload plugins in Fenn Settings) — **Volume Mixer** appears in both the notch and taskbar immediately.
+
+### Live development workflow
+
+Point Fenn directly to your working checkout via a directory junction and enable **Plugin dev mode** in Fenn so edits reload within a second:
+
+```powershell
+New-Item -ItemType Junction -Path "$env:APPDATA\Fenn\plugins\volume-mixer" -Target "<path-to-this-repo>"
+```
+
+Validate manifest, icons, surfaces, and protocol compliance anytime using Fenn's checker script:
+
+```powershell
+python "$env:USERPROFILE\.gemini\config\skills\fenn-plugin\scripts\check_plugin.py" . `
+  --event "filter_mode:change:{\"index\":1,\"label\":\"Playing\"}" `
+  --event "pin:system-sounds:click"
+```
+
+---
+
+## Privacy, safety & performance
+
+- **100% local & offline**: Zero network requests, zero telemetry, and zero external APIs.
+- **Zero third-party packages**: Pure Python standard library calling documented Windows Core Audio (`ole32`), process/version info (`kernel32`, `version`, `shlwapi`), and GDI/Shell icon APIs (`user32`, `gdi32`, `shell32`) via `ctypes`.
+- **Local-only state**: Extracted PNG icons and saved preferences (`settings.json`) are stored exclusively inside `%APPDATA%\Fenn\plugin-data\volume-mixer\`.
+- **Near-zero idle footprint**: Polls at ~`7 Hz` (`0.14 s`) only while the Notch Page, Taskbar Popup, or Hover Preview is open, automatically slowing to `2.5 s` at rest and skipping unchanged JSON frame emits.
+
+---
+
+## Versioning
+
+`1.0.0` marks the **initial public GitHub release**. Releases follow `MAJOR.MINOR.PATCH` Semantic Versioning:
+
+| Digit | Release type | When it increments |
+| :--- | :--- | :--- |
+| **`MAJOR`** (`X.0.0`) | **Breaking release** | Incompatible changes to saved `settings.json` schemas, Fenn manifest requirements, or COM/audio architecture requiring reset. |
+| **`MINOR`** (`1.X.0`) | **Feature release** | Backwards-compatible new mixer controls, ducking/pinning options, icon resolvers, or adaptive UI enhancements. |
+| **`PATCH`** (`1.0.X`) | **Maintenance / fix release** | Backwards-compatible bug fixes, WASAPI compatibility refinements, visual adjustments, and documentation updates. |
+
+---
+
+## Architecture & tests
+
+The codebase stays cleanly modular across focused pure-stdlib components:
+
+```text
+volume-mixer/
+├── plugin.toml              # Fenn manifest, page size (620x420), hotkey & [taskbar] config
+├── fenn.py                  # Official zero-dependency Fenn Python SDK
+├── main.py                  # Entry point, dynamic retime cadence, wheel scroll & event router
+├── assets/                  # Showcase, adaptive tiles & controls vector graphics
+├── volume_mixer/
+│   ├── __init__.py          # Package exports
+│   ├── wasapi.py            # Pure ctypes Core Audio COM engine & friendly process resolver
+│   ├── app_icons.py         # Win32 HICON/MSIX PNG extractor & FENN_DATA_DIR disk cache
+│   ├── state.py             # Drag anchors, sticky pins, locked UI order & Duck Others engine
+│   └── views.py             # Responsive Notch tiles, page, taskbar pill, preview & popup
+├── tests/
+│   └── test_mixer.py        # Unit, UI invariant, drag/pin state & live WASAPI tests
+└── LICENSE
+```
+
+Run the full test suite anytime:
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+> [!NOTE]
+> **Development disclosure:** Google Antigravity was used to aid development, refactoring, testing, and the creation of the README vector illustrations (`assets/showcase.svg`, `assets/tiles.svg`, and `assets/controls.svg`).
+
+<div align="center">
+
+Licensed under the [MIT Licence](LICENSE). Built with pure Python stdlib for [Fenn](https://fenn.click).
+
+</div>
