@@ -267,6 +267,83 @@ def _process_exe_path(pid: int) -> str | None:
     return None
 
 
+# Embedded browser and helper processes that play audio on behalf of another app.
+_HELPER_EXES = frozenset({
+    "msedgewebview2.exe", "cefsharp.browsersubprocess.exe", "crashpad_handler.exe",
+    "chrome_crashpad_handler.exe", "qtwebengineprocess.exe", "webview2.exe",
+})
+# System processes that start apps; an app is never grouped under these.
+_LAUNCHER_EXES = frozenset({
+    "explorer.exe", "svchost.exe", "services.exe", "sihost.exe", "runtimebroker.exe", "wininit.exe", "dllhost.exe",
+})
+
+TH32CS_SNAPPROCESS = 0x2
+
+
+class _PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [
+        ("dwSize", wintypes.DWORD),
+        ("cntUsage", wintypes.DWORD),
+        ("th32ProcessID", wintypes.DWORD),
+        ("th32DefaultHeapID", ctypes.c_size_t),
+        ("th32ModuleID", wintypes.DWORD),
+        ("cntThreads", wintypes.DWORD),
+        ("th32ParentProcessID", wintypes.DWORD),
+        ("pcPriClassBase", ctypes.c_long),
+        ("dwFlags", wintypes.DWORD),
+        ("szExeFile", ctypes.c_wchar * 260),
+    ]
+
+
+_kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+_kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+_kernel32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_PROCESSENTRY32W)]
+_kernel32.Process32FirstW.restype = wintypes.BOOL
+_kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_PROCESSENTRY32W)]
+_kernel32.Process32NextW.restype = wintypes.BOOL
+
+
+def _process_table() -> dict[int, tuple[int, str]]:
+    """Maps every running pid to (parent pid, lower-case exe name)."""
+    table: dict[int, tuple[int, str]] = {}
+    snap = _kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+    if not snap or snap == wintypes.HANDLE(-1).value:
+        return table
+    try:
+        entry = _PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(entry)
+        ok = _kernel32.Process32FirstW(snap, ctypes.byref(entry))
+        while ok:
+            table[entry.th32ProcessID] = (entry.th32ParentProcessID, entry.szExeFile.lower())
+            ok = _kernel32.Process32NextW(snap, ctypes.byref(entry))
+    finally:
+        _kernel32.CloseHandle(snap)
+    return table
+
+
+def _owner_pid(pid: int, table: dict[int, tuple[int, str]]) -> int:
+    """The app a session really belongs to: walks up from `pid` past helper processes
+    (Cider's WebView2 audio service maps to Cider.exe), stopping at system launchers."""
+    current = pid
+    for _ in range(32):
+        entry = table.get(current)
+        if entry is None or entry[1] not in _HELPER_EXES or entry[0] == current:
+            break
+        parent = table.get(entry[0])
+        if parent is None or parent[1] in _LAUNCHER_EXES:
+            break
+        current = entry[0]
+    return current
+
+
+def _owning_exe(pid: int, exe_path: str | None) -> str | None:
+    """`exe_path`, or the owning app's exe when `pid` is a helper process (snapshot taken only then)."""
+    if not exe_path or Path(exe_path).name.lower() not in _HELPER_EXES:
+        return exe_path
+    owner = _owner_pid(pid, _process_table())
+    return (_process_exe_path(owner) if owner != pid else None) or exe_path
+
+
 def _pe_friendly_name(exe_path: str) -> str | None:
     if exe_path in _VERSION_INFO_CACHE:
         return _VERSION_INFO_CACHE[exe_path]
@@ -625,6 +702,10 @@ class WasapiMixer:
             _vcall(meter, 3, ctypes.c_long, (ctypes.POINTER(ctypes.c_float), ctypes.byref(peak)))
 
             exe_path = None if is_sys else _process_exe_path(pid.value)
+            owner_exe = _owning_exe(pid.value, exe_path)
+            if owner_exe != exe_path:
+                # The helper's own name and icon ("Microsoft Edge WebView2") would hide the real app.
+                exe_path, resolved_dn, icon_res = owner_exe, "", None
             display_name = _friendly_app_name(resolved_dn, exe_path, is_sys, pid.value)
             app_key = _make_app_key(is_sys, exe_path, grp.as_hex(), resolved_dn, sid)
 
@@ -757,7 +838,7 @@ class WasapiMixer:
 
             pid = ctypes.c_uint32()
             _vcall(sc2, 14, ctypes.c_long, (ctypes.POINTER(ctypes.c_uint32), ctypes.byref(pid)))
-            exe_path = _process_exe_path(pid.value)
+            exe_path = _owning_exe(pid.value, _process_exe_path(pid.value))
             if exe_path:
                 return _make_app_key(False, exe_path, "", "", "")
 

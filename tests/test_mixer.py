@@ -17,6 +17,7 @@ from volume_mixer.wasapi import (
     SESSION_STATE_INACTIVE,
     WasapiMixer,
     _make_app_key,
+    _owner_pid,
 )
 
 
@@ -228,6 +229,21 @@ class VolumeMixerTests(unittest.TestCase):
         s1 = _make_app_key(False, r"C:\Program Files\WindowsApps\Gegucha.Fenn_0.6.3.0_x64__abc\fenn.exe", "", "", "")
         s2 = _make_app_key(False, r"C:\Program Files\WindowsApps\Gegucha.Fenn_0.7.1.0_x64__abc\fenn.exe", "", "", "")
         self.assertEqual(s1, s2)
+
+    def test_helpers_group_under_their_app(self) -> None:
+        table = {
+            10: (1, "explorer.exe"),
+            20: (10, "cider.exe"),
+            30: (20, "msedgewebview2.exe"),
+            31: (30, "msedgewebview2.exe"),
+            40: (50, "msedgewebview2.exe"),
+            50: (1, "svchost.exe"),
+            60: (20, "chrome.exe"),
+        }
+        self.assertEqual(_owner_pid(31, table), 20)  # nested WebView2 -> Cider
+        self.assertEqual(_owner_pid(40, table), 40)  # WebView2 started by Windows stays itself
+        self.assertEqual(_owner_pid(60, table), 60)  # ordinary child process untouched
+        self.assertEqual(_owner_pid(99, table), 99)  # unknown pid
 
     def test_duck_others_exempts_pinned_and_restores_on_shutdown(self) -> None:
         self.ctrl.toggle_pin("app:discord:2")

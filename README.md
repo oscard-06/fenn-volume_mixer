@@ -5,7 +5,7 @@
 **Full Windows per-app audio control without leaving your workflow.**  
 Real application icons, live green/amber VU peak meters, sticky taskbar pins, scroll-wheel master control, and one-click Smart Ducking — built natively in pure Python stdlib.
 
-[![Version](https://img.shields.io/badge/Version-1.0.0-7C5CFF?style=flat-square)](#versioning)
+[![Version](https://img.shields.io/badge/Version-1.0.1-7C5CFF?style=flat-square)](#versioning)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=flat-square)](https://www.microsoft.com/windows)
 [![Python](https://img.shields.io/badge/Python-3.8%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Dependencies](https://img.shields.io/badge/Dependencies-Zero%20(stdlib%20only)-2EA043?style=flat-square)](#quick-start)
@@ -60,7 +60,7 @@ Windows hides per-app volume sliders behind Settings menus or multi-click system
 <details>
 <summary><strong>WASAPI engine & icon extraction notes</strong></summary>
 
-1. **Grouped browser & Electron audio**: Chrome, Edge, Discord, Steam, and Electron apps routinely spawn multiple WASAPI audio sessions per app. Volume Mixer groups sessions sharing a canonical executable path so moving one slider controls all subprocess streams together and displays their combined peak level.
+1. **Grouped browser & Electron audio**: Chrome, Edge, Discord, Steam, and Electron apps routinely spawn multiple WASAPI audio sessions per app. Volume Mixer groups sessions sharing a canonical executable path so moving one slider controls all subprocess streams together and displays their combined peak level. Audio played by an embedded helper (Edge WebView2, CefSharp, Qt WebEngine, crashpad) is grouped under the app that started it, so Cider's WebView2 stream shows as **Cider** with Cider's name and icon; a helper started by Windows itself (Search, Widgets) keeps its own card.
 2. **Version-proof persistent pins**: Paths under Electron/Squirrel folders (such as `\app-1.0.9270\Discord.exe`) or Microsoft Store `WindowsApps` package folders have version segments normalised before generating `app_key`, keeping pins intact across updates.
 3. **Real icon fallback chain**: Extracts `48×48` 32-bit ARGB bitmaps via `PrivateExtractIconsW` / `SHGetFileInfoW` (synthesising transparency from `hbmMask` on legacy icons), resolves unplated `AppxManifest.xml` logo assets for Store packages, parses `@%SystemRoot%\System32\AudioSrv.Dll,-203` for `System Sounds`, and falls back to curated Phosphor icons only for protected headless system PIDs.
 4. **Windows Sound Settings integration**: Selecting **Windows Sound Settings** in the notch header actions or taskbar context menu opens `ms-settings:sound` directly so you can switch default output hardware cleanly without unsupported undocumented COM hacks.
@@ -102,7 +102,7 @@ Requires **Windows 10/11**, [**Fenn 0.6.1+**](https://fenn.click) (Taskbar + Not
 git clone https://github.com/oscard-06/fenn-volume_mixer.git "$env:APPDATA\Fenn\plugins\volume-mixer"
 ```
 
-Or install directly from the [GitHub Releases](https://github.com/oscard-06/fenn-volume_mixer/releases) page (download the `v1.0.0` source archive and drop it onto Fenn's Notch or Plugins page). Restart Fenn (or reload plugins in Fenn Settings) — **Volume Mixer** appears in both the notch and taskbar immediately.
+Or install directly from the [GitHub Releases](https://github.com/oscard-06/fenn-volume_mixer/releases) page (download the latest `vX.Y.Z` source archive and drop it onto Fenn's Notch or Plugins page). Restart Fenn (or reload plugins in Fenn Settings) — **Volume Mixer** appears in both the notch and taskbar immediately.
 
 ### Live development workflow
 
@@ -133,7 +133,7 @@ python "$env:USERPROFILE\.gemini\config\skills\fenn-plugin\scripts\check_plugin.
 
 ## Versioning
 
-`1.0.0` marks the **initial public GitHub release**. Releases follow `MAJOR.MINOR.PATCH` Semantic Versioning:
+`1.0.0` marked the **initial public GitHub release**; changes per release are listed in [`CHANGELOG.md`](CHANGELOG.md). Releases follow `MAJOR.MINOR.PATCH` Semantic Versioning:
 
 | Digit | Release type | When it increments |
 | :--- | :--- | :--- |
