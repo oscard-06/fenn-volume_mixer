@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import array
 import os
 from pathlib import Path
 import tempfile
 import unittest
 
 from volume_mixer.app_icons import IconCache, extract_resource_png
+from volume_mixer.booster import apply_boost_buffer
 from volume_mixer.state import MixerController
 from volume_mixer.views import build_bar, build_page, build_popup, build_preview, build_tile
 from volume_mixer.wasapi import (
@@ -128,6 +130,29 @@ def _collect_types(node, acc: set[str] | None = None) -> set[str]:
     return acc
 
 
+class _FakeBooster:
+    def __init__(self, supported: bool = True) -> None:
+        self._supported = supported
+        self.targets: dict[str, tuple[tuple[int, ...], float]] = {}
+        self.device_id: str | None = None
+        self.stopped_count = 0
+
+    @property
+    def supported(self) -> bool:
+        return self._supported
+
+    def sync(self, targets: dict[str, tuple[tuple[int, ...], float]], device_id: str | None) -> None:
+        self.targets = dict(targets)
+        self.device_id = device_id
+
+    def get_peak(self, app_key: str) -> float:
+        return 0.55 if app_key in self.targets else 0.0
+
+    def stop_all(self) -> None:
+        self.targets.clear()
+        self.stopped_count += 1
+
+
 class VolumeMixerTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -138,14 +163,21 @@ class VolumeMixerTests(unittest.TestCase):
         self.fake_png.write_bytes(b"\x89PNG\r\n\x1a\n")
 
         self.sessions = [
-            RawSession("app:spotify:1", "Spotify", None, None, SESSION_STATE_ACTIVE, 0.80, False, 0.42, False),
-            RawSession("app:discord:2", "Discord", None, None, SESSION_STATE_INACTIVE, 1.00, False, 0.00, False),
-            RawSession("app:chrome:3", "Google Chrome", None, None, SESSION_STATE_ACTIVE, 0.60, True, 0.00, False),
-            RawSession("system-sounds", "System Sounds", None, None, SESSION_STATE_INACTIVE, 0.90, False, 0.00, True),
+            RawSession("app:spotify:1", "Spotify", None, None, SESSION_STATE_ACTIVE, 0.80, False, 0.42, False, pids=(1001,)),
+            RawSession("app:discord:2", "Discord", None, None, SESSION_STATE_INACTIVE, 1.00, False, 0.00, False, pids=(1002,)),
+            RawSession("app:chrome:3", "Google Chrome", None, None, SESSION_STATE_ACTIVE, 0.60, True, 0.00, False, pids=(1003,)),
+            RawSession("system-sounds", "System Sounds", None, None, SESSION_STATE_INACTIVE, 0.90, False, 0.00, True, pids=()),
         ]
         self.backend = _FakeBackend(self.sessions)
+        self.booster = _FakeBooster()
         self.icons = IconCache(self.data_dir)
-        self.ctrl = MixerController(self.backend, self.icons, self.store, clock=lambda: self.now)
+        self.ctrl = MixerController(
+            self.backend,
+            self.icons,
+            self.store,
+            clock=lambda: self.now,
+            booster=self.booster,
+        )
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
@@ -331,6 +363,75 @@ class VolumeMixerTests(unittest.TestCase):
         narrow_page, _ = build_page(snap, inner_width=340)
         self.assertIn("grid", _collect_types(narrow_page))
 
+    def test_boost_soft_limiter_and_settings_lifecycle(self) -> None:
+        # Soft limiter stays linear below 0.80 and smoothly caps 600% overdrive below 1.0.
+        buf = array.array("f", [0.1, -0.1, 0.5, -0.5])
+        out, peak = apply_boost_buffer(buf, 6.0)
+        self.assertAlmostEqual(out[0], 0.6, places=4)
+        self.assertAlmostEqual(out[1], -0.6, places=4)
+        self.assertLessEqual(out[2], 1.0)
+        self.assertGreater(out[2], 0.95)
+        self.assertGreaterEqual(out[3], -1.0)
+        self.assertLessEqual(peak, 1.0)
+
+        # Boost is disabled by default; dragging above 1.0 clamps to 1.0.
+        self.ctrl.refresh()
+        s0 = self.ctrl.set_app_volume("app:spotify:1", 3.5, is_commit=True)
+        spot0 = next(a for a in s0.apps if a.key == "app:spotify:1")
+        self.assertEqual(spot0.volume, 1.0)
+        self.assertEqual(self.booster.targets, {})
+
+        # Enable boost with a 600% cap and boost Spotify to 450%.
+        self.ctrl.set_boost_enabled(True)
+        self.ctrl.set_boost_limit(600)
+        self.ctrl.set_app_volume("app:spotify:1", 4.5, is_commit=True)
+        self.now += 1.0
+        snap = self.ctrl.refresh()
+        spot = next(a for a in snap.apps if a.key == "app:spotify:1")
+        self.assertAlmostEqual(spot.volume, 4.5, places=2)
+        self.assertTrue(spot.boosted)
+        self.assertFalse(spot.muted)
+        # Native WASAPI session stays unmuted (1.0x) while loopback worker adds the extra boost on top.
+        self.assertFalse(self.backend.sessions["app:spotify:1"].muted)
+        self.assertIn("app:spotify:1", self.booster.targets)
+        self.assertAlmostEqual(self.booster.targets["app:spotify:1"][1], 4.5, places=2)
+
+        # Lowering boost cap to 250% clamps active boosted apps cleanly.
+        snap = self.ctrl.set_boost_limit(250)
+        spot = next(a for a in snap.apps if a.key == "app:spotify:1")
+        self.assertAlmostEqual(spot.volume, 2.5, places=2)
+        self.assertAlmostEqual(self.booster.targets["app:spotify:1"][1], 2.5, places=2)
+
+        # User-muting a boosted app pauses loopback and shows muted, unmuting resumes boost.
+        snap = self.ctrl.toggle_app_mute("app:spotify:1")
+        spot = next(a for a in snap.apps if a.key == "app:spotify:1")
+        self.assertTrue(spot.muted)
+        self.assertNotIn("app:spotify:1", self.booster.targets)
+
+        snap = self.ctrl.toggle_app_mute("app:spotify:1")
+        spot = next(a for a in snap.apps if a.key == "app:spotify:1")
+        self.assertFalse(spot.muted)
+        self.assertIn("app:spotify:1", self.booster.targets)
+
+        # Settings view renders cleanly in both Popup and Page without duplicate IDs.
+        snap = self.ctrl.toggle_settings(True)
+        pop_view, pop_title, _ = build_popup(snap, inner_width=392)
+        self.assertIn("Settings", pop_title)
+        pop_ids = _collect_ids(pop_view)
+        self.assertIn("boost_toggle", pop_ids)
+        self.assertIn("boost_limit_slider", pop_ids)
+        self.assertEqual(len(pop_ids), len(set(pop_ids)))
+
+        page_view, _ = build_page(snap, inner_width=588)
+        page_ids = _collect_ids(page_view)
+        self.assertIn("boost_toggle", page_ids)
+        self.assertEqual(len(page_ids), len(set(page_ids)))
+
+        # Shutdown stops booster and unmutes native dry-path session so app isn't left muted.
+        self.ctrl.shutdown_cleanup()
+        self.assertEqual(self.booster.targets, {})
+        self.assertFalse(self.backend.sessions["app:spotify:1"].muted)
+
     def test_live_windows_wasapi_and_system_icon_extraction(self) -> None:
         audio_dll = os.path.expandvars(r"%SystemRoot%\System32\AudioSrv.Dll")
         if os.path.isfile(audio_dll):
@@ -340,10 +441,15 @@ class VolumeMixerTests(unittest.TestCase):
             self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
 
         mixer = WasapiMixer()
-        endpoint = mixer.read_snapshot()
-        self.assertTrue(endpoint.device_name)
-        self.assertGreaterEqual(endpoint.master_volume, 0.0)
-        self.assertLessEqual(endpoint.master_volume, 1.0)
+        events: list[str] = []
+        mixer.start_watcher(events.append)
+        try:
+            endpoint = mixer.read_snapshot()
+            self.assertTrue(endpoint.device_name)
+            self.assertGreaterEqual(endpoint.master_volume, 0.0)
+            self.assertLessEqual(endpoint.master_volume, 1.0)
+        finally:
+            mixer.stop_watcher()
 
 
 if __name__ == "__main__":

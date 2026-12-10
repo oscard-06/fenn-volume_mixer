@@ -6,9 +6,9 @@ run         = ["python", "main.py"]
 mode        = "live"
 page_size   = [620, 420]
 hotkey      = "ctrl+alt+KeyV"
-description = "Per-app Windows audio mixer with actual app icons, live VU peak meters, smart ducking, and taskbar quick-controls"
+description = "Per-app Windows audio mixer with actual app icons, live VU peak meters, smart ducking, up to 600% volume boost, and taskbar quick-controls"
 author      = "Oscar"
-version     = "1.0.1"
+version     = "1.1.0"
 
 [taskbar]
 preview_width = 300

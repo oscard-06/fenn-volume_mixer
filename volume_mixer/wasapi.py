@@ -13,7 +13,8 @@ import hashlib
 import os
 from pathlib import Path
 import re
-from typing import Protocol
+import threading
+from typing import Callable, Protocol
 import xml.etree.ElementTree as ET
 
 
@@ -74,9 +75,13 @@ class _PROPVARIANT(ctypes.Structure):
     ]
 
 
+_IID_IUNKNOWN = GUID.from_str("{00000000-0000-0000-C000-000000000046}")
+_IID_IAGILE_OBJECT = GUID.from_str("{94EA2B94-E9CC-49E0-C0FF-EE64CA8F5B90}")
 _CLSID_MM_DEVICE_ENUMERATOR = GUID.from_str("{BCDE0395-E52F-467C-8E3D-C4579291692E}")
 _IID_IMM_DEVICE_ENUMERATOR = GUID.from_str("{A95664D2-9614-4F35-A746-DE8DB63617E6}")
+_IID_IMM_NOTIFICATION_CLIENT = GUID.from_str("{7991EEC9-7E89-4D85-8390-6C703CEC60C0}")
 _IID_IAUDIO_ENDPOINT_VOLUME = GUID.from_str("{5CDF2C82-841E-4546-9722-0CF74078229A}")
+_IID_IAUDIO_ENDPOINT_VOLUME_CALLBACK = GUID.from_str("{657804FA-D6AD-4496-8A60-352752AF4F89}")
 _IID_IAUDIO_METER_INFORMATION = GUID.from_str("{C02216F6-8C67-4B5B-9D00-D008E73E0064}")
 _IID_IAUDIO_SESSION_MANAGER2 = GUID.from_str("{77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F}")
 _IID_IAUDIO_SESSION_CONTROL2 = GUID.from_str("{BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D}")
@@ -84,6 +89,8 @@ _IID_ISIMPLE_AUDIO_VOLUME = GUID.from_str("{87CE5498-68D6-44E5-9215-6DA47EF883D8
 _PKEY_DEVICE_FRIENDLY_NAME = _PROPERTYKEY(
     GUID.from_str("{A45C254E-DF1C-4EFD-8020-67D146A850E0}"), 14
 )
+_OWN_PID = os.getpid()
+_E_NOINTERFACE = -2147467262  # 0x80004002
 
 _ole32 = ctypes.windll.ole32
 _kernel32 = ctypes.windll.kernel32
@@ -334,6 +341,30 @@ def _owner_pid(pid: int, table: dict[int, tuple[int, str]]) -> int:
             break
         current = entry[0]
     return current
+
+
+def prune_child_pids(pids: tuple[int, ...] | list[int]) -> tuple[int, ...]:
+    """Removes PIDs whose ancestor is already present in `pids` so process-tree loopback never double-captures."""
+    unique = [int(p) for p in dict.fromkeys(pids) if p and int(p) > 0 and int(p) != _OWN_PID]
+    if len(unique) <= 1:
+        return tuple(unique)
+    table = _process_table()
+    pid_set = set(unique)
+    roots: list[int] = []
+    for pid in unique:
+        cur = pid
+        has_ancestor = False
+        for _ in range(32):
+            entry = table.get(cur)
+            if entry is None or entry[0] == cur or entry[0] <= 0:
+                break
+            cur = entry[0]
+            if cur in pid_set:
+                has_ancestor = True
+                break
+        if not has_ancestor:
+            roots.append(pid)
+    return tuple(roots or unique[:1])
 
 
 def _owning_exe(pid: int, exe_path: str | None) -> str | None:
@@ -692,6 +723,8 @@ class WasapiMixer:
 
             pid = ctypes.c_uint32()
             _vcall(sc2, 14, ctypes.c_long, (ctypes.POINTER(ctypes.c_uint32), ctypes.byref(pid)))
+            if pid.value == _OWN_PID:
+                return None
             is_sys = _vcall(sc2, 15, ctypes.c_long) == 0
 
             vol = ctypes.c_float()
@@ -838,6 +871,8 @@ class WasapiMixer:
 
             pid = ctypes.c_uint32()
             _vcall(sc2, 14, ctypes.c_long, (ctypes.POINTER(ctypes.c_uint32), ctypes.byref(pid)))
+            if pid.value == _OWN_PID:
+                return None
             exe_path = _owning_exe(pid.value, _process_exe_path(pid.value))
             if exe_path:
                 return _make_app_key(False, exe_path, "", "", "")
@@ -890,3 +925,236 @@ class WasapiMixer:
     def set_app_muted(self, app_key: str, muted: bool) -> bool:
         """Sets mute across all active WASAPI sessions belonging to `app_key`."""
         return self._mutate_app_sessions(app_key, 5, ctypes.c_int, 1 if muted else 0)
+
+    def start_watcher(self, on_change: Callable[[str], None]) -> None:
+        """Registers native WASAPI COM callbacks for instant external volume & device change notifications."""
+        if getattr(self, "_watcher", None) is not None:
+            return
+        watcher = _WasapiEventWatcher(on_change)
+        if watcher.start():
+            self._watcher = watcher
+
+    def stop_watcher(self) -> None:
+        """Unregisters WASAPI COM callbacks and releases notification resources."""
+        watcher = getattr(self, "_watcher", None)
+        if watcher is not None:
+            self._watcher = None
+            watcher.stop()
+
+
+# Native COM event callbacks (IAudioEndpointVolumeCallback + IMMNotificationClient)
+
+_QI_FN = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.POINTER(GUID), ctypes.POINTER(ctypes.c_void_p))
+_ADDREF_FN = ctypes.WINFUNCTYPE(wintypes.ULONG, ctypes.c_void_p)
+_RELEASE_FN = ctypes.WINFUNCTYPE(wintypes.ULONG, ctypes.c_void_p)
+_VOL_NOTIFY_FN = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.c_void_p)
+_DEV_STATE_FN = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, wintypes.LPCWSTR, wintypes.DWORD)
+_DEV_ID_FN = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, wintypes.LPCWSTR)
+_DEV_DEFAULT_FN = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, wintypes.LPCWSTR)
+_DEV_PROP_FN = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, wintypes.LPCWSTR, _PROPERTYKEY)
+
+
+class _VolCallbackVtbl(ctypes.Structure):
+    _fields_ = [
+        ("QueryInterface", _QI_FN),
+        ("AddRef", _ADDREF_FN),
+        ("Release", _RELEASE_FN),
+        ("OnNotify", _VOL_NOTIFY_FN),
+    ]
+
+
+class _VolCallbackObj(ctypes.Structure):
+    _fields_ = [("lpVtbl", ctypes.POINTER(_VolCallbackVtbl))]
+
+
+class _NotifClientVtbl(ctypes.Structure):
+    _fields_ = [
+        ("QueryInterface", _QI_FN),
+        ("AddRef", _ADDREF_FN),
+        ("Release", _RELEASE_FN),
+        ("OnDeviceStateChanged", _DEV_STATE_FN),
+        ("OnDeviceAdded", _DEV_ID_FN),
+        ("OnDeviceRemoved", _DEV_ID_FN),
+        ("OnDefaultDeviceChanged", _DEV_DEFAULT_FN),
+        ("OnPropertyValueChanged", _DEV_PROP_FN),
+    ]
+
+
+class _NotifClientObj(ctypes.Structure):
+    _fields_ = [("lpVtbl", ctypes.POINTER(_NotifClientVtbl))]
+
+
+class _WasapiEventWatcher:
+    """Listens for external Windows master volume, mute, and default output changes with 0% idle CPU."""
+
+    def __init__(self, on_change: Callable[[str], None]) -> None:
+        self._on_change = on_change
+        self._stop_ev = threading.Event()
+        self._rebind_ev = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._ready_ev = threading.Event()
+        self._ok = False
+
+    def start(self) -> bool:
+        self._thread = threading.Thread(target=self._run, name="wasapi-events", daemon=True)
+        self._thread.start()
+        self._ready_ev.wait(timeout=2.0)
+        return self._ok
+
+    def stop(self) -> None:
+        self._stop_ev.set()
+        self._rebind_ev.set()
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=0.35)
+        self._thread = None
+
+    def _run(self) -> None:
+        hr = _ole32.CoInitializeEx(None, COINIT_MULTITHREADED)
+        if hr not in (0, 1, -2147417850):
+            self._ready_ev.set()
+            return
+
+        enum_ptr = ctypes.c_void_p()
+        hr = _ole32.CoCreateInstance(
+            ctypes.byref(_CLSID_MM_DEVICE_ENUMERATOR),
+            None,
+            CLSCTX_ALL,
+            ctypes.byref(_IID_IMM_DEVICE_ENUMERATOR),
+            ctypes.byref(enum_ptr),
+        )
+        if hr != 0 or not enum_ptr.value:
+            self._ready_ev.set()
+            return
+
+        unknown_bytes = bytes(_IID_IUNKNOWN)
+        agile_bytes = bytes(_IID_IAGILE_OBJECT)
+        vol_cb_bytes = bytes(_IID_IAUDIO_ENDPOINT_VOLUME_CALLBACK)
+        notif_bytes = bytes(_IID_IMM_NOTIFICATION_CLIENT)
+
+        def _vol_qi(this, riid, ppv):
+            if bytes(riid.contents) in (unknown_bytes, agile_bytes, vol_cb_bytes):
+                ppv[0] = this
+                return 0
+            ppv[0] = None
+            return _E_NOINTERFACE
+
+        def _notif_qi(this, riid, ppv):
+            if bytes(riid.contents) in (unknown_bytes, agile_bytes, notif_bytes):
+                ppv[0] = this
+                return 0
+            ppv[0] = None
+            return _E_NOINTERFACE
+
+        def _addref(_this):
+            return 2
+
+        def _release_cb(_this):
+            return 1
+
+        def _on_vol_notify(_this, _pnotify):
+            if not self._stop_ev.is_set():
+                try:
+                    self._on_change("volume")
+                except Exception:
+                    pass
+            return 0
+
+        def _on_default_changed(_this, flow, role, _dev_id):
+            if not self._stop_ev.is_set() and flow == E_RENDER and role == E_MULTIMEDIA:
+                self._rebind_ev.set()
+            return 0
+
+        def _noop_state(_this, _dev_id, _state):
+            return 0
+
+        def _noop_id(_this, _dev_id):
+            return 0
+
+        def _noop_prop(_this, _dev_id, _key):
+            return 0
+
+        vol_vtbl = _VolCallbackVtbl(
+            _QI_FN(_vol_qi),
+            _ADDREF_FN(_addref),
+            _RELEASE_FN(_release_cb),
+            _VOL_NOTIFY_FN(_on_vol_notify),
+        )
+        vol_obj = _VolCallbackObj(ctypes.pointer(vol_vtbl))
+
+        notif_vtbl = _NotifClientVtbl(
+            _QI_FN(_notif_qi),
+            _ADDREF_FN(_addref),
+            _RELEASE_FN(_release_cb),
+            _DEV_STATE_FN(_noop_state),
+            _DEV_ID_FN(_noop_id),
+            _DEV_ID_FN(_noop_id),
+            _DEV_DEFAULT_FN(_on_default_changed),
+            _DEV_PROP_FN(_noop_prop),
+        )
+        notif_obj = _NotifClientObj(ctypes.pointer(notif_vtbl))
+
+        ep_ptr: int | None = None
+
+        def _unbind_endpoint() -> None:
+            nonlocal ep_ptr
+            if ep_ptr:
+                try:
+                    _vcall(ep_ptr, 4, ctypes.c_long, (ctypes.c_void_p, ctypes.addressof(vol_obj)))
+                except Exception:
+                    pass
+                _release(ep_ptr)
+                ep_ptr = None
+
+        def _bind_endpoint() -> None:
+            nonlocal ep_ptr
+            _unbind_endpoint()
+            dev_ptr = ctypes.c_void_p()
+            if (
+                _vcall(
+                    enum_ptr.value,
+                    4,
+                    ctypes.c_long,
+                    (ctypes.c_int, E_RENDER),
+                    (ctypes.c_int, E_MULTIMEDIA),
+                    (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(dev_ptr)),
+                )
+                != 0
+                or not dev_ptr.value
+            ):
+                return
+            try:
+                ep = WasapiMixer._activate(dev_ptr.value, _IID_IAUDIO_ENDPOINT_VOLUME)
+                if ep:
+                    if _vcall(ep, 3, ctypes.c_long, (ctypes.c_void_p, ctypes.addressof(vol_obj))) == 0:
+                        ep_ptr = ep
+                    else:
+                        _release(ep)
+            finally:
+                _release(dev_ptr.value)
+
+        notif_registered = (
+            _vcall(enum_ptr.value, 6, ctypes.c_long, (ctypes.c_void_p, ctypes.addressof(notif_obj))) == 0
+        )
+        _bind_endpoint()
+        self._ok = notif_registered or ep_ptr is not None
+        self._ready_ev.set()
+
+        try:
+            while not self._stop_ev.is_set():
+                self._rebind_ev.wait()
+                if self._stop_ev.is_set():
+                    break
+                self._rebind_ev.clear()
+                _bind_endpoint()
+                try:
+                    self._on_change("device")
+                except Exception:
+                    pass
+        finally:
+            _unbind_endpoint()
+            if notif_registered:
+                try:
+                    _vcall(enum_ptr.value, 7, ctypes.c_long, (ctypes.c_void_p, ctypes.addressof(notif_obj)))
+                except Exception:
+                    pass
+            _release(enum_ptr.value)

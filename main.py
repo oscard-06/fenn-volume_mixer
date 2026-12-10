@@ -8,10 +8,12 @@ updates, wheel volume scrolling, taskbar context actions, and shutdown cleanup.
 from __future__ import annotations
 
 import json
+import threading
 
 import fenn
 from volume_mixer.app_icons import IconCache
-from volume_mixer.state import DUCK_PRESETS, FILTER_MODES, MixerController
+from volume_mixer.booster import WasapiBooster
+from volume_mixer.state import BOOST_LIMIT_PRESETS, DUCK_PRESETS, FILTER_MODES, MixerController
 from volume_mixer.views import build_bar, build_page, build_popup, build_preview, build_tile
 from volume_mixer.wasapi import WasapiMixer
 
@@ -21,8 +23,11 @@ ACTIVE_INTERVAL_S = 0.14
 
 app = fenn.Plugin()
 backend = WasapiMixer()
+booster = WasapiBooster()
 icons = IconCache(app.data_dir)
-controller = MixerController(backend=backend, icons=icons, store=app)
+controller = MixerController(backend=backend, icons=icons, store=app, booster=booster)
+
+_notify_pending = threading.Event()
 
 _surface_cache: dict[str, str] = {}
 _primed: set[str] = set()
@@ -90,8 +95,23 @@ def poll_tick() -> None:
 app.every(IDLE_INTERVAL_S, poll_tick)
 
 
+def _on_wasapi_notify(reason: str) -> None:
+    if not _notify_pending.is_set():
+        _notify_pending.set()
+        app.post({"type": "audio_changed", "reason": reason})
+
+
 @app.on_message("hello")
 def _on_hello(msg: dict) -> None:
+    backend.start_watcher(_on_wasapi_notify)
+    render(refresh=True)
+
+
+@app.on_message("audio_changed")
+def _on_audio_changed(msg: dict) -> None:
+    _notify_pending.clear()
+    if controller.is_dragging():
+        return
     render(refresh=True)
 
 
@@ -123,6 +143,8 @@ def _on_page_open(msg: dict) -> None:
 
 @app.on_message("page_close")
 def _on_page_close(msg: dict) -> None:
+    if controller.settings_open and not (app.taskbar and app.popup_open):
+        controller.toggle_settings(False)
     _sync_polling_cadence()
 
 
@@ -134,6 +156,8 @@ def _on_popup_open(msg: dict) -> None:
 
 @app.on_message("popup_close")
 def _on_popup_close(msg: dict) -> None:
+    if controller.settings_open and not app.page_open:
+        controller.toggle_settings(False)
     _sync_polling_cadence()
 
 
@@ -153,7 +177,7 @@ def _on_bar_scroll(msg: dict) -> None:
     delta = float(msg.get("delta", 0.0))
     if delta:
         controller.step_master_volume(delta)
-        render(refresh=False, interactive_only=True)
+        render(refresh=False)
 
 
 @app.on_message("bar_click")
@@ -171,6 +195,7 @@ def _on_hotkey(msg: dict) -> None:
 
 @app.on_message("shutdown")
 def _on_shutdown(msg: dict) -> None:
+    backend.stop_watcher()
     controller.shutdown_cleanup()
 
 
@@ -260,6 +285,44 @@ def _on_event(msg: dict) -> None:
     if eid == "act:refresh":
         controller.clear_locked_order()
         render(refresh=True)
+        return
+
+    if eid == "act:settings":
+        controller.toggle_settings()
+        render(refresh=False)
+        return
+
+    if eid == "act:settings_close":
+        controller.toggle_settings(False)
+        render(refresh=False)
+        return
+
+    if eid == "menu:settings":
+        controller.toggle_settings(True)
+        render(refresh=True)
+        if app.taskbar:
+            app.open_popup()
+        else:
+            app.show()
+        return
+
+    if eid in ("boost_toggle", "menu:boost_toggle"):
+        explicit = bool(val) if eid == "boost_toggle" and isinstance(val, bool) else (not controller.boost_enabled)
+        controller.set_boost_enabled(explicit)
+        render(refresh=False)
+        return
+
+    if eid == "boost_limit_preset":
+        idx = val.get("index") if isinstance(val, dict) else val
+        if isinstance(idx, int) and 0 <= idx < len(BOOST_LIMIT_PRESETS):
+            controller.set_boost_limit(BOOST_LIMIT_PRESETS[idx])
+            render(refresh=False)
+        return
+
+    if eid == "boost_limit_slider":
+        if isinstance(val, (int, float)):
+            controller.set_boost_limit(int(round(val)), is_commit=(kind == "commit"))
+            render(refresh=False)
         return
 
     if eid in ("act:sound_settings", "menu:sound_settings"):

@@ -5,7 +5,7 @@
 **Full Windows per-app audio control without leaving your workflow.**  
 Real application icons, live green/amber VU peak meters, sticky taskbar pins, scroll-wheel master control, and one-click Smart Ducking — built natively in pure Python stdlib.
 
-[![Version](https://img.shields.io/badge/Version-1.0.1-7C5CFF?style=flat-square)](#versioning)
+[![Version](https://img.shields.io/badge/Version-1.1.0-7C5CFF?style=flat-square)](#versioning)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=flat-square)](https://www.microsoft.com/windows)
 [![Python](https://img.shields.io/badge/Python-3.8%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Dependencies](https://img.shields.io/badge/Dependencies-Zero%20(stdlib%20only)-2EA043?style=flat-square)](#quick-start)
@@ -37,6 +37,8 @@ Windows hides per-app volume sliders behind Settings menus or multi-click system
 - **Sticky taskbar pinning (up to 3 apps)**: Pin your core apps in place beside Master volume; standby segments remain anchored and dimmed if an app pauses or restarts its audio stream, with version-proof keys that survive updater bumps (`Discord`, `Spotify`, `Chrome`, Store apps).
 - **Anti-jump open UI**: Card ordering freezes seamlessly while the taskbar popup or notch page is open so mute/pin controls stay put even when background apps start or stop playing.
 - **Smart Focus & Duck Others**: Keep pinned priority apps at full level while dimming background apps by `-30%`, `-50%`, or `-70%`, automatically restoring saved baseline volumes when toggled off or on shutdown.
+- **Instant external volume & device sync**: Native WASAPI COM callbacks (`IAudioEndpointVolumeCallback` + `IMMNotificationClient`) keep the taskbar pill and notch tile in instant lockstep with keyboard media keys, hardware volume dials, the Windows volume flyout, and output device switches at 0% extra idle CPU.
+- **Built-in Volume Boost (>100% up to 600%)**: Optional setting in the Mixer **Settings** panel (`gear` button or taskbar right-click menu) to unlock per-app and Master sliders above 100% with a user-configurable cap (`125%`–`600%`). Powered by Windows 10 (2004+) / Windows 11 WASAPI Process Loopback with transparent soft-clipping protection — zero external apps, drivers, or `pip` packages required.
 
 <div align="center">
 
@@ -50,12 +52,12 @@ Windows hides per-app volume sliders behind Settings menus or multi-click system
 
 | Surface / Engine | Live telemetry & controls | Key behaviours |
 | :--- | :--- | :--- |
-| **Taskbar Pill** | Master `%` + up to `3` sticky pinned apps displaying real `.exe` icons & levels | **Wheel scroll** adjusts Master (`±4%` per notch + touchpad fraction accumulation); **middle-click** toggles Master mute; **right-click menu** exposes Mute, Duck Others, Sound Settings, Unmute All & Reset |
-| **Taskbar Hover Preview** | Default playback device name, Master `%` + VU bar, top `6` active/pinned apps | Shows extracted `.exe` icons (`20 px`), status-tinted `%` readouts, and live VU peak strips on hover (`300 pt`) |
-| **Taskbar Click Popup** | Master card, Duck Others toggle & cycle (`-30%` / `-50%` / `-70%`), filter chips, scrollable per-app cards | Header quick actions (`Duck Others`, `Unmute All`, `Open Full Mixer`), sticky section counts (`2/3 bar pins`), interactive sliders, pin & mute buttons (`420 pt`) |
-| **Notch Tiles** | Responsive `small`, `wide`, and `large` layouts | **Small**: radial arc dial + green live-audio dot · **Wide**: top app `.exe` icon + VU bar · **Large**: Master + top 2 live streams |
-| **Notch Page (`Ctrl+Alt+V`)** | Adaptive `2`-column (`>= 480 pt`) / `1`-column mixer dashboard + search box | Live filter tabs (`All`, `Playing`, `Pinned`, `Muted`), real-time search input, attenuation chip selector, and Windows Sound Settings shortcut (`620×420`) |
-| **Pure Stdlib WASAPI** | `IMMDeviceEnumerator`, `IAudioEndpointVolume`, `IAudioSessionManager2`, `IAudioMeterInformation` | Automatically follows default playback device switches (e.g. speakers to headphones) and groups multi-process browser/Electron streams |
+| **Taskbar Pill** | Master `%` + up to `3` sticky pinned apps displaying real `.exe` icons & levels | **Wheel scroll** adjusts Master (`±4%` per notch + touchpad fraction accumulation, up to your boost cap if enabled); **middle-click** toggles Master mute; **right-click menu** exposes Mute, Duck Others, Volume Boost, Settings, Sound Settings, Unmute All & Reset |
+| **Taskbar Hover Preview** | Default playback device name, Master `%` + VU bar, top `6` active/pinned apps | Shows extracted `.exe` icons (`20 px`), status-tinted `%` readouts (orange/red when boosted), and live VU peak strips on hover (`300 pt`) |
+| **Taskbar Click Popup** | Master card, Duck Others toggle & cycle (`-30%` / `-50%` / `-70%`), filter chips, scrollable per-app cards, and **Settings** panel | Header quick actions (`Duck Others`, `Settings`, `Open Full Mixer`), sticky section counts (`2/3 bar pins`), interactive sliders, pin & mute buttons (`420 pt`) |
+| **Notch Tiles** | Responsive `small`, `wide`, and `large` layouts | **Small**: radial arc dial + green live-audio dot · **Wide**: top app `.exe` icon + VU bar · **Large**: Master + top 2 live streams (reflects boost `%` and overdrive tint) |
+| **Notch Page (`Ctrl+Alt+V`)** | Adaptive `2`-column (`>= 480 pt`) / `1`-column mixer dashboard + search box + **Settings** panel | Live filter tabs (`All`, `Playing`, `Pinned`, `Muted`), real-time search input, attenuation chip selector, Volume Boost toggle & cap selector (`125%`–`600%`), and Windows Sound Settings shortcut (`620×420`) |
+| **Pure Stdlib WASAPI** | `IMMDeviceEnumerator`, `IAudioEndpointVolume`, `IAudioEndpointVolumeCallback`, `IMMNotificationClient`, `IAudioSessionManager2`, `IAudioMeterInformation`, `VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK` | Instant external volume/device notifications, grouped multi-process browser/Electron streams, and zero-dependency per-app/Master loopback amplification when boosted above 100% |
 
 <details>
 <summary><strong>WASAPI engine & icon extraction notes</strong></summary>
@@ -63,7 +65,8 @@ Windows hides per-app volume sliders behind Settings menus or multi-click system
 1. **Grouped browser & Electron audio**: Chrome, Edge, Discord, Steam, and Electron apps routinely spawn multiple WASAPI audio sessions per app. Volume Mixer groups sessions sharing a canonical executable path so moving one slider controls all subprocess streams together and displays their combined peak level. Audio played by an embedded helper (Edge WebView2, CefSharp, Qt WebEngine, crashpad) is grouped under the app that started it, so Cider's WebView2 stream shows as **Cider** with Cider's name and icon; a helper started by Windows itself (Search, Widgets) keeps its own card.
 2. **Version-proof persistent pins**: Paths under Electron/Squirrel folders (such as `\app-1.0.9270\Discord.exe`) or Microsoft Store `WindowsApps` package folders have version segments normalised before generating `app_key`, keeping pins intact across updates.
 3. **Real icon fallback chain**: Extracts `48×48` 32-bit ARGB bitmaps via `PrivateExtractIconsW` / `SHGetFileInfoW` (synthesising transparency from `hbmMask` on legacy icons), resolves unplated `AppxManifest.xml` logo assets for Store packages, parses `@%SystemRoot%\System32\AudioSrv.Dll,-203` for `System Sounds`, and falls back to curated Phosphor icons only for protected headless system PIDs.
-4. **Windows Sound Settings integration**: Selecting **Windows Sound Settings** in the notch header actions or taskbar context menu opens `ms-settings:sound` directly so you can switch default output hardware cleanly without unsupported undocumented COM hacks.
+4. **Windows Sound Settings integration**: Selecting **Windows Sound Settings** in the Settings panel or taskbar context menu opens `ms-settings:sound` directly so you can switch default output hardware cleanly without unsupported undocumented COM hacks.
+5. **Zero-dependency Volume Boost (>100% up to 600%)**: When enabled in **Settings** (`boost_enabled = true`, configurable cap `125%`–`600%`), dragging a channel above `100%` activates a lightweight pure-stdlib WASAPI Process Loopback worker (`ActivateAudioInterfaceAsync` with `PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE`) that renders the extra `+(gain - 1.0)x` amplification through a soft-clipping limiter (`tanh` knee above `0.80`) alongside the unmuted native 100% stream. Because native sessions stay unmuted, audio never cuts out and muting an app silences both paths immediately.
 
 </details>
 
@@ -127,7 +130,7 @@ python "$env:USERPROFILE\.gemini\config\skills\fenn-plugin\scripts\check_plugin.
 - **100% local & offline**: Zero network requests, zero telemetry, and zero external APIs.
 - **Zero third-party packages**: Pure Python standard library calling documented Windows Core Audio (`ole32`), process/version info (`kernel32`, `version`, `shlwapi`), and GDI/Shell icon APIs (`user32`, `gdi32`, `shell32`) via `ctypes`.
 - **Local-only state**: Extracted PNG icons and saved preferences (`settings.json`) are stored exclusively inside `%APPDATA%\Fenn\plugin-data\volume-mixer\`.
-- **Near-zero idle footprint**: Polls at ~`7 Hz` (`0.14 s`) only while the Notch Page, Taskbar Popup, or Hover Preview is open, automatically slowing to `2.5 s` at rest and skipping unchanged JSON frame emits.
+- **Near-zero idle footprint**: Polls at ~`7 Hz` (`0.14 s`) only while the Notch Page, Taskbar Popup, or Hover Preview is open, automatically slowing to `2.5 s` at rest while native WASAPI COM callbacks push external volume and output-device changes immediately with 0% extra idle CPU. Loopback boost threads run only for channels actively boosted above `100%`.
 
 ---
 
@@ -155,10 +158,11 @@ volume-mixer/
 ├── assets/                  # Showcase, adaptive tiles & controls vector graphics
 ├── volume_mixer/
 │   ├── __init__.py          # Package exports
-│   ├── wasapi.py            # Pure ctypes Core Audio COM engine & friendly process resolver
+│   ├── wasapi.py            # Pure ctypes Core Audio COM engine, COM event watcher & process resolver
+│   ├── booster.py           # Zero-dependency WASAPI Process Loopback >100%–600% volume booster
 │   ├── app_icons.py         # Win32 HICON/MSIX PNG extractor & FENN_DATA_DIR disk cache
-│   ├── state.py             # Drag anchors, sticky pins, locked UI order & Duck Others engine
-│   └── views.py             # Responsive Notch tiles, page, taskbar pill, preview & popup
+│   ├── state.py             # Drag anchors, sticky pins, boost state, locked UI order & Duck Others
+│   └── views.py             # Responsive Notch tiles, page, settings panel, taskbar pill, preview & popup
 ├── tests/
 │   └── test_mixer.py        # Unit, UI invariant, drag/pin state & live WASAPI tests
 └── LICENSE
