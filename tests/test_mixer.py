@@ -3,24 +3,27 @@
 from __future__ import annotations
 
 import array
+from dataclasses import replace
 import os
 from pathlib import Path
+import struct
 import tempfile
 import unittest
+import zlib
 
-from volume_mixer.app_icons import IconCache, extract_resource_png
+from volume_mixer.app_icons import IconCache, extract_resource_png, icon_tint
 from volume_mixer.booster import apply_boost_buffer
-from volume_mixer.state import MixerController
-from volume_mixer.views import build_bar, build_page, build_popup, build_preview, build_tile
-from volume_mixer.wasapi import (
+from volume_mixer.models import (
+    RawDevice,
     RawEndpoint,
     RawSession,
     SESSION_STATE_ACTIVE,
     SESSION_STATE_INACTIVE,
-    WasapiMixer,
-    _make_app_key,
-    _owner_pid,
 )
+from volume_mixer.processes import make_app_key, owner_pid
+from volume_mixer.state import MixerController
+from volume_mixer.views import build_bar, build_page, build_popup, build_preview, build_tile
+from volume_mixer.wasapi import WasapiMixer
 
 
 class _MemoryStore:
@@ -42,6 +45,29 @@ class _FakeBackend:
         self.master_peak = 0.25
         self.sessions: dict[str, RawSession] = {s.app_key: s for s in sessions}
         self.read_calls = 0
+        self.devices = [
+            RawDevice("out-1", "Headphones (Studio USB)", False, True),
+            RawDevice("out-2", "Speakers (Realtek Audio)", False, False),
+            RawDevice("in-1", "Microphone (Webcam)", True, True),
+            RawDevice("in-2", "Microphone (Studio USB)", True, False),
+        ]
+        self.device_reads = 0
+        self.switch_works = True
+        self.volumes_at_switch: dict[str, float] = {}
+
+    def read_devices(self) -> list[RawDevice]:
+        self.device_reads += 1
+        return list(self.devices)
+
+    def set_default_device(self, device_id: str) -> bool:
+        self.volumes_at_switch = {k: s.volume for k, s in self.sessions.items()}
+        if not self.switch_works:
+            return False
+        kind = next(d.is_input for d in self.devices if d.device_id == device_id)
+        self.devices = [
+            replace(d, is_default=d.device_id == device_id) if d.is_input == kind else d for d in self.devices
+        ]
+        return True
 
     def read_snapshot(self) -> RawEndpoint:
         self.read_calls += 1
@@ -77,7 +103,6 @@ class _FakeBackend:
             peak=cur.peak,
             is_system_sounds=cur.is_system_sounds,
             pids=cur.pids,
-            session_count=cur.session_count,
         )
         return True
 
@@ -96,7 +121,6 @@ class _FakeBackend:
             peak=cur.peak,
             is_system_sounds=cur.is_system_sounds,
             pids=cur.pids,
-            session_count=cur.session_count,
         )
         return True
 
@@ -254,12 +278,12 @@ class VolumeMixerTests(unittest.TestCase):
         self.assertEqual([a.key for a in reopened.apps][0], "app:discord:2")
 
     def test_canonical_keys_ignore_updater_and_store_versions(self) -> None:
-        k1 = _make_app_key(False, r"C:\Users\u\AppData\Local\Discord\app-1.0.9270\Discord.exe", "", "", "")
-        k2 = _make_app_key(False, r"C:\Users\u\AppData\Local\Discord\app-1.0.9999\Discord.exe", "", "", "")
+        k1 = make_app_key(False, r"C:\Users\u\AppData\Local\Discord\app-1.0.9270\Discord.exe", "", "", "")
+        k2 = make_app_key(False, r"C:\Users\u\AppData\Local\Discord\app-1.0.9999\Discord.exe", "", "", "")
         self.assertEqual(k1, k2)
 
-        s1 = _make_app_key(False, r"C:\Program Files\WindowsApps\Gegucha.Fenn_0.6.3.0_x64__abc\fenn.exe", "", "", "")
-        s2 = _make_app_key(False, r"C:\Program Files\WindowsApps\Gegucha.Fenn_0.7.1.0_x64__abc\fenn.exe", "", "", "")
+        s1 = make_app_key(False, r"C:\Program Files\WindowsApps\Gegucha.Fenn_0.6.3.0_x64__abc\fenn.exe", "", "", "")
+        s2 = make_app_key(False, r"C:\Program Files\WindowsApps\Gegucha.Fenn_0.7.1.0_x64__abc\fenn.exe", "", "", "")
         self.assertEqual(s1, s2)
 
     def test_helpers_group_under_their_app(self) -> None:
@@ -272,10 +296,10 @@ class VolumeMixerTests(unittest.TestCase):
             50: (1, "svchost.exe"),
             60: (20, "chrome.exe"),
         }
-        self.assertEqual(_owner_pid(31, table), 20)  # nested WebView2 -> Cider
-        self.assertEqual(_owner_pid(40, table), 40)  # WebView2 started by Windows stays itself
-        self.assertEqual(_owner_pid(60, table), 60)  # ordinary child process untouched
-        self.assertEqual(_owner_pid(99, table), 99)  # unknown pid
+        self.assertEqual(owner_pid(31, table), 20)  # nested WebView2 -> Cider
+        self.assertEqual(owner_pid(40, table), 40)  # WebView2 started by Windows stays itself
+        self.assertEqual(owner_pid(60, table), 60)  # ordinary child process untouched
+        self.assertEqual(owner_pid(99, table), 99)  # unknown pid
 
     def test_duck_others_exempts_pinned_and_restores_on_shutdown(self) -> None:
         self.ctrl.toggle_pin("app:discord:2")
@@ -330,11 +354,10 @@ class VolumeMixerTests(unittest.TestCase):
             self.assertLessEqual(len(seg["text"]), 14)
 
         # Pin an app with an image path and ensure the bar switches to a custom view containing image.
-        from dataclasses import replace as _dc_replace
         self.ctrl.toggle_pin("app:spotify:1")
         snap = self.ctrl.refresh()
-        spot_with_img = _dc_replace(snap.pinned_apps[0], icon_path=str(self.fake_png))
-        snap = _dc_replace(snap, pinned_apps=[spot_with_img])
+        spot_with_img = replace(snap.pinned_apps[0], icon_path=str(self.fake_png))
+        snap = replace(snap, pinned_apps=[spot_with_img])
 
         for sz, w, h in (("small", 44, 44), ("wide", 104, 36), ("large", 104, 104)):
             tile = build_tile(snap, sz, w, h)
@@ -350,12 +373,12 @@ class VolumeMixerTests(unittest.TestCase):
 
         popup_view, title, actions = build_popup(snap, inner_width=392)
         self.assertEqual(title, "Volume Mixer")
-        self.assertEqual(len(actions), 3)
+        self.assertEqual(len(actions), 2)
         pop_ids = _collect_ids(popup_view)
         self.assertEqual(len(pop_ids), len(set(pop_ids)))
 
         wide_page, page_actions = build_page(snap, inner_width=588)
-        self.assertEqual(len(page_actions), 4)
+        self.assertEqual(len(page_actions), 2)
         self.assertIn("grid", _collect_types(wide_page))
         page_ids = _collect_ids(wide_page)
         self.assertEqual(len(page_ids), len(set(page_ids)))
@@ -363,7 +386,61 @@ class VolumeMixerTests(unittest.TestCase):
         narrow_page, _ = build_page(snap, inner_width=340)
         self.assertIn("grid", _collect_types(narrow_page))
 
-    def test_boost_soft_limiter_and_settings_lifecycle(self) -> None:
+    def _defaults(self) -> list[str]:
+        return [d.device_id for d in self.backend.devices if d.is_default]
+
+    def test_switching_output_and_input(self) -> None:
+        def rows(view) -> list[str]:
+            return [i for i in _collect_ids(view) if i.startswith("device:")]
+
+        snap = self.ctrl.refresh()
+        self.assertEqual(rows(build_popup(snap)[0]), [])
+        self.assertIn("menu:output", [m["id"] for m in build_bar(snap)["menu"]])
+
+        snap = self.ctrl.set_device_picker("input")
+        for view in (build_popup(snap)[0], build_page(snap)[0]):
+            self.assertEqual(rows(view), ["device:in-1", "device:in-2"])
+
+        snap = self.ctrl.set_default_device("in-2")
+        self.assertEqual(self._defaults(), ["out-1", "in-2"])
+        self.assertIsNone(snap.device_picker)
+        self.assertTrue(next(d for d in snap.devices if d.device_id == "in-2").is_default)
+
+        # An id that is no longer listed never reaches Windows.
+        self.ctrl.set_default_device("unplugged")
+        self.assertEqual(self._defaults(), ["out-1", "in-2"])
+
+        # A refused switch keeps the list open and says so.
+        self.backend.switch_works = False
+        self.ctrl.set_device_picker("output")
+        snap = self.ctrl.set_default_device("out-2")
+        self.assertEqual((snap.device_picker, snap.device_error), ("output", True))
+        self.assertEqual(self._defaults(), ["out-1", "in-2"])
+
+    def test_output_switch_unducks_the_old_device_and_drops_master_boost(self) -> None:
+        self.ctrl.refresh()
+        self.ctrl.set_boost_enabled(True)
+        self.ctrl.set_master_volume(1.8)
+        self.ctrl.toggle_duck(True)
+        self.assertAlmostEqual(self.backend.sessions["app:spotify:1"].volume, 0.40)
+
+        snap = self.ctrl.set_default_device("out-2")
+        self.assertAlmostEqual(self.backend.volumes_at_switch["app:spotify:1"], 0.80)
+        self.assertAlmostEqual(self.backend.sessions["app:spotify:1"].volume, 0.40)
+        self.assertLessEqual(snap.master_volume, 1.0)
+
+    def test_devices_are_reread_only_while_a_panel_is_open(self) -> None:
+        self.ctrl.refresh()
+        self.now += 10
+        self.ctrl.refresh()
+        self.assertEqual(self.backend.device_reads, 1)
+        self.ctrl.set_ui_open(True)
+        self.ctrl.refresh()
+        self.now += 0.14
+        self.ctrl.refresh()
+        self.assertEqual(self.backend.device_reads, 2)
+
+    def test_boost_soft_limiter_and_lifecycle(self) -> None:
         # Soft limiter stays linear below 0.80 and smoothly caps 600% overdrive below 1.0.
         buf = array.array("f", [0.1, -0.1, 0.5, -0.5])
         out, peak = apply_boost_buffer(buf, 6.0)
@@ -413,24 +490,59 @@ class VolumeMixerTests(unittest.TestCase):
         self.assertFalse(spot.muted)
         self.assertIn("app:spotify:1", self.booster.targets)
 
-        # Settings view renders cleanly in both Popup and Page without duplicate IDs.
-        snap = self.ctrl.toggle_settings(True)
-        pop_view, pop_title, _ = build_popup(snap, inner_width=392)
-        self.assertIn("Settings", pop_title)
-        pop_ids = _collect_ids(pop_view)
-        self.assertIn("boost_toggle", pop_ids)
-        self.assertIn("boost_limit_slider", pop_ids)
-        self.assertEqual(len(pop_ids), len(set(pop_ids)))
-
-        page_view, _ = build_page(snap, inner_width=588)
-        page_ids = _collect_ids(page_view)
-        self.assertIn("boost_toggle", page_ids)
-        self.assertEqual(len(page_ids), len(set(page_ids)))
+        # The limits to choose from show only while boost is on, on both surfaces.
+        off = replace(snap, boost_enabled=False)
+        for build in (build_popup, build_page):
+            ids = _collect_ids(build(snap)[0])
+            self.assertIn("boost:600", ids)
+            self.assertEqual(len(ids), len(set(ids)))
+            self.assertNotIn("boost:600", _collect_ids(build(off)[0]))
+            self.assertIn("boost_toggle", _collect_ids(build(off)[0]))
 
         # Shutdown stops booster and unmutes native dry-path session so app isn't left muted.
         self.ctrl.shutdown_cleanup()
         self.assertEqual(self.booster.targets, {})
         self.assertFalse(self.backend.sessions["app:spotify:1"].muted)
+
+    def test_tint_follows_the_icon_and_falls_back(self) -> None:
+        def png(*rgb: int) -> str:
+            # Every PNG row filter gets used: the pixels must come out the same.
+            rows, stride = [], 32 * 4
+            line = bytes((*rgb, 255)) * 32
+            for y in range(32):
+                method, above = y % 5, line if y else bytes(stride)
+                coded = bytearray()
+                for i, value in enumerate(line):
+                    left = line[i - 4] if i >= 4 else 0
+                    corner = above[i - 4] if i >= 4 else 0
+                    p = left + above[i] - corner
+                    paeth = min((left, above[i], corner), key=lambda v: abs(p - v))
+                    guess = (0, left, above[i], (left + above[i]) // 2, paeth)[method]
+                    coded.append((value - guess) & 0xFF)
+                rows.append(bytes([method]) + bytes(coded))
+            chunk = lambda tag, body: struct.pack(">I", len(body)) + tag + body + bytes(4)
+            header = struct.pack(">IIBBBBB", 32, 32, 8, 6, 0, 0, 0)
+            path = self.data_dir / f"{rgb}.png"
+            path.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + chunk(b"IHDR", header)
+                + chunk(b"IDAT", zlib.compress(b"".join(rows)))
+                + chunk(b"IEND", b"")
+            )
+            return str(path)
+
+        def strongest(tint: str) -> int:
+            channels = [int(tint[i : i + 2], 16) for i in (1, 3, 5)]
+            return channels.index(max(channels))
+
+        self.assertEqual([strongest(icon_tint(png(*c), "a")) for c in ((200, 20, 20), (20, 160, 30), (30, 40, 220))],
+                         [0, 1, 2])
+        broken = self.data_dir / "broken.png"
+        broken.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(60))
+        fallback = icon_tint(None, "app:grey")
+        self.assertRegex(fallback, r"^#[0-9A-F]{6}$")
+        self.assertEqual(icon_tint(png(128, 128, 128), "app:grey"), fallback)
+        self.assertEqual(icon_tint(str(broken), "app:grey"), fallback)
 
     def test_live_windows_wasapi_and_system_icon_extraction(self) -> None:
         audio_dll = os.path.expandvars(r"%SystemRoot%\System32\AudioSrv.Dll")
@@ -448,6 +560,10 @@ class VolumeMixerTests(unittest.TestCase):
             self.assertTrue(endpoint.device_name)
             self.assertGreaterEqual(endpoint.master_volume, 0.0)
             self.assertLessEqual(endpoint.master_volume, 1.0)
+            if endpoint.device_id:
+                default_ids = [d.device_id for d in mixer.read_devices() if d.is_default and not d.is_input]
+                self.assertEqual(default_ids, [endpoint.device_id])
+            self.assertFalse(mixer.set_default_device("not-a-device"))
         finally:
             mixer.stop_watcher()
 

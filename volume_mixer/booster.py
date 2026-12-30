@@ -22,23 +22,19 @@ import threading
 import time
 from typing import Protocol
 
-from .wasapi import (
-    CLSCTX_ALL,
-    COINIT_MULTITHREADED,
-    E_MULTIMEDIA,
-    E_RENDER,
+from .com import (
+    E_NOINTERFACE,
     GUID,
-    _CLSID_MM_DEVICE_ENUMERATOR,
-    _E_NOINTERFACE,
-    _IID_IAGILE_OBJECT,
-    _IID_IMM_DEVICE_ENUMERATOR,
-    _IID_IUNKNOWN,
-    _ole32,
-    _release,
-    _vcall,
-    prune_child_pids,
+    IID_IAGILE_OBJECT,
+    IID_IUNKNOWN,
+    activate,
+    default_output,
+    init_com,
+    ole32,
+    release,
+    vcall,
 )
-
+from .processes import prune_child_pids
 
 _IID_IAUDIO_CLIENT = GUID.from_str("{1CB9AD4C-DBFA-4C32-B178-C2F568A703B2}")
 _IID_IAUDIO_RENDER_CLIENT = GUID.from_str("{F294ACFC-3146-4483-A7BF-ADDCA7C260E2}")
@@ -139,15 +135,6 @@ class _CompletionObj(ctypes.Structure):
     _fields_ = [("lpVtbl", ctypes.POINTER(_CompletionVtbl))]
 
 
-def soft_limit_sample(sample: float) -> float:
-    """Linear below 0.80 full-scale, smooth `tanh` soft-knee compression up to ±1.0."""
-    if sample > _SOFT_KNEE:
-        return _SOFT_KNEE + _SOFT_HEADROOM * math.tanh((sample - _SOFT_KNEE) / _SOFT_HEADROOM)
-    if sample < -_SOFT_KNEE:
-        return -_SOFT_KNEE - _SOFT_HEADROOM * math.tanh((-sample - _SOFT_KNEE) / _SOFT_HEADROOM)
-    return sample
-
-
 def apply_boost_buffer(samples: array.array, gain: float) -> tuple[array.array, float]:
     """Scales a float32 PCM buffer by `gain` with soft limiting; returns `(out, peak)`."""
     tanh = math.tanh
@@ -177,8 +164,8 @@ def _activate_process_loopback(pid: int) -> int | None:
     done = threading.Event()
     result_client: list[int | None] = [None]
 
-    unknown_b = bytes(_IID_IUNKNOWN)
-    agile_b = bytes(_IID_IAGILE_OBJECT)
+    unknown_b = bytes(IID_IUNKNOWN)
+    agile_b = bytes(IID_IAGILE_OBJECT)
     handler_b = bytes(_IID_IACTIVATE_HANDLER)
 
     def _qi(this, riid, ppv):
@@ -186,7 +173,7 @@ def _activate_process_loopback(pid: int) -> int | None:
             ppv[0] = this
             return 0
         ppv[0] = None
-        return _E_NOINTERFACE
+        return E_NOINTERFACE
 
     def _addref(_this):
         return 2
@@ -197,7 +184,7 @@ def _activate_process_loopback(pid: int) -> int | None:
     def _completed(_this, op_ptr):
         hr_act = ctypes.c_long()
         unk = ctypes.c_void_p()
-        hr = _vcall(
+        hr = vcall(
             op_ptr,
             3,
             ctypes.c_long,
@@ -244,62 +231,31 @@ def _activate_process_loopback(pid: int) -> int | None:
         return None
     done.wait(timeout=2.0)
     if op_out.value:
-        _release(op_out.value)
+        release(op_out.value)
     return result_client[0]
 
 
 def _open_default_render_client() -> tuple[int, int, int] | None:
     """Opens a stereo float32 shared-mode `IAudioClient` + `IAudioRenderClient` on the default output."""
-    enum_ptr = ctypes.c_void_p()
-    hr = _ole32.CoCreateInstance(
-        ctypes.byref(_CLSID_MM_DEVICE_ENUMERATOR),
-        None,
-        CLSCTX_ALL,
-        ctypes.byref(_IID_IMM_DEVICE_ENUMERATOR),
-        ctypes.byref(enum_ptr),
-    )
-    if hr != 0 or not enum_ptr.value:
+    dev = default_output()
+    if not dev:
         return None
-    dev_ptr = ctypes.c_void_p()
     try:
-        hr = _vcall(
-            enum_ptr.value,
-            4,
-            ctypes.c_long,
-            (ctypes.c_int, E_RENDER),
-            (ctypes.c_int, E_MULTIMEDIA),
-            (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(dev_ptr)),
-        )
-        if hr != 0 or not dev_ptr.value:
-            return None
+        client = activate(dev, _IID_IAUDIO_CLIENT)
     finally:
-        _release(enum_ptr.value)
-
-    client_ptr = ctypes.c_void_p()
-    try:
-        hr = _vcall(
-            dev_ptr.value,
-            3,
-            ctypes.c_long,
-            (ctypes.POINTER(GUID), ctypes.byref(_IID_IAUDIO_CLIENT)),
-            (wintypes.DWORD, CLSCTX_ALL),
-            (ctypes.c_void_p, None),
-            (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(client_ptr)),
-        )
-        if hr != 0 or not client_ptr.value:
-            return None
-    finally:
-        _release(dev_ptr.value)
+        release(dev)
+    if not client:
+        return None
 
     mix_ptr = ctypes.c_void_p()
     sample_rate = 48000
-    if _vcall(client_ptr.value, 8, ctypes.c_long, (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(mix_ptr))) == 0 and mix_ptr.value:
+    if vcall(client, 8, ctypes.c_long, (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(mix_ptr))) == 0 and mix_ptr.value:
         try:
             mix_fmt = ctypes.cast(mix_ptr.value, ctypes.POINTER(_WAVEFORMATEX)).contents
             if mix_fmt.nSamplesPerSec:
                 sample_rate = int(mix_fmt.nSamplesPerSec)
         finally:
-            _ole32.CoTaskMemFree(mix_ptr.value)
+            ole32.CoTaskMemFree(mix_ptr.value)
 
     fmt = _WAVEFORMATEX(
         _WAVE_FORMAT_IEEE_FLOAT,
@@ -312,8 +268,8 @@ def _open_default_render_client() -> tuple[int, int, int] | None:
     )
     flags = _AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | _AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY
     # 20 ms shared buffer (200,000 * 100 ns) keeps additive boost tight and responsive.
-    hr = _vcall(
-        client_ptr.value,
+    hr = vcall(
+        client,
         3,
         ctypes.c_long,
         (ctypes.c_int, _AUDCLNT_SHAREMODE_SHARED),
@@ -324,22 +280,22 @@ def _open_default_render_client() -> tuple[int, int, int] | None:
         (ctypes.c_void_p, None),
     )
     if hr != 0:
-        _release(client_ptr.value)
+        release(client)
         return None
 
     render_svc = ctypes.c_void_p()
-    hr = _vcall(
-        client_ptr.value,
+    hr = vcall(
+        client,
         14,
         ctypes.c_long,
         (ctypes.POINTER(GUID), ctypes.byref(_IID_IAUDIO_RENDER_CLIENT)),
         (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(render_svc)),
     )
     if hr != 0 or not render_svc.value:
-        _release(client_ptr.value)
+        release(client)
         return None
 
-    return client_ptr.value, render_svc.value, sample_rate
+    return client, render_svc.value, sample_rate
 
 
 class _PidBoostWorker:
@@ -370,8 +326,7 @@ class _PidBoostWorker:
             self._thread.join(timeout=0.30)
 
     def _run(self) -> None:
-        hr = _ole32.CoInitializeEx(None, COINIT_MULTITHREADED)
-        if hr not in (0, 1, -2147417850):
+        if not init_com():
             return
 
         while not self._stop.is_set():
@@ -388,8 +343,8 @@ class _PidBoostWorker:
 
         cap_client = _activate_process_loopback(self.pid)
         if not cap_client:
-            _release(render_svc)
-            _release(render_client)
+            release(render_svc)
+            release(render_client)
             return False
 
         cap_svc = ctypes.c_void_p()
@@ -404,7 +359,7 @@ class _PidBoostWorker:
                 32,
                 0,
             )
-            hr = _vcall(
+            hr = vcall(
                 cap_client,
                 3,
                 ctypes.c_long,
@@ -418,7 +373,7 @@ class _PidBoostWorker:
             if hr != 0:
                 return False
 
-            hr = _vcall(
+            hr = vcall(
                 cap_client,
                 14,
                 ctypes.c_long,
@@ -429,14 +384,14 @@ class _PidBoostWorker:
                 return False
 
             buf_frames = wintypes.UINT()
-            if _vcall(render_client, 4, ctypes.c_long, (ctypes.POINTER(wintypes.UINT), ctypes.byref(buf_frames))) != 0:
+            if vcall(render_client, 4, ctypes.c_long, (ctypes.POINTER(wintypes.UINT), ctypes.byref(buf_frames))) != 0:
                 return False
             max_frames = int(buf_frames.value)
 
-            if _vcall(cap_client, 10, ctypes.c_long) != 0:
+            if vcall(cap_client, 10, ctypes.c_long) != 0:
                 return False
-            if _vcall(render_client, 10, ctypes.c_long) != 0:
-                _vcall(cap_client, 11, ctypes.c_long)
+            if vcall(render_client, 10, ctypes.c_long) != 0:
+                vcall(cap_client, 11, ctypes.c_long)
                 return False
             started = True
 
@@ -448,13 +403,13 @@ class _PidBoostWorker:
             flags = wintypes.DWORD()
 
             while not self._stop.is_set() and not self._reopen.is_set():
-                hr = _vcall(cap_svc.value, 5, ctypes.c_long, (ctypes.POINTER(wintypes.UINT), ctypes.byref(pkt)))
+                hr = vcall(cap_svc.value, 5, ctypes.c_long, (ctypes.POINTER(wintypes.UINT), ctypes.byref(pkt)))
                 if hr != 0:
                     return False
 
                 had_audio = False
                 while pkt.value > 0 and not self._stop.is_set():
-                    hr = _vcall(
+                    hr = vcall(
                         cap_svc.value,
                         3,
                         ctypes.c_long,
@@ -483,7 +438,7 @@ class _PidBoostWorker:
                                 self.peak = pkt_peak
                                 had_audio = True
 
-                                hr_pad = _vcall(
+                                hr_pad = vcall(
                                     render_client,
                                     6,
                                     ctypes.c_long,
@@ -494,7 +449,7 @@ class _PidBoostWorker:
                                 avail = max_frames - int(pad.value)
                                 write_frames = min(frames, avail)
                                 if write_frames > 0:
-                                    hr_gb = _vcall(
+                                    hr_gb = vcall(
                                         render_svc,
                                         3,
                                         ctypes.c_long,
@@ -504,7 +459,7 @@ class _PidBoostWorker:
                                     if hr_gb == 0 and rdata.value:
                                         out_bytes = out_arr[: write_frames * 2].tobytes()
                                         ctypes.memmove(rdata.value, out_bytes, len(out_bytes))
-                                        _vcall(
+                                        vcall(
                                             render_svc,
                                             4,
                                             ctypes.c_long,
@@ -514,9 +469,9 @@ class _PidBoostWorker:
                                     elif hr_gb == _AUDCLNT_E_DEVICE_INVALIDATED:
                                         return False
                     finally:
-                        _vcall(cap_svc.value, 4, ctypes.c_long, (wintypes.UINT, frames))
+                        vcall(cap_svc.value, 4, ctypes.c_long, (wintypes.UINT, frames))
 
-                    if _vcall(cap_svc.value, 5, ctypes.c_long, (ctypes.POINTER(wintypes.UINT), ctypes.byref(pkt))) != 0:
+                    if vcall(cap_svc.value, 5, ctypes.c_long, (ctypes.POINTER(wintypes.UINT), ctypes.byref(pkt))) != 0:
                         return False
 
                 if not had_audio:
@@ -534,17 +489,17 @@ class _PidBoostWorker:
         finally:
             if started:
                 try:
-                    _vcall(render_client, 11, ctypes.c_long)
+                    vcall(render_client, 11, ctypes.c_long)
                 except Exception:
                     pass
                 try:
-                    _vcall(cap_client, 11, ctypes.c_long)
+                    vcall(cap_client, 11, ctypes.c_long)
                 except Exception:
                     pass
-            _release(cap_svc.value)
-            _release(cap_client)
-            _release(render_svc)
-            _release(render_client)
+            release(cap_svc.value)
+            release(cap_client)
+            release(render_svc)
+            release(render_client)
 
 
 class AudioBooster(Protocol):

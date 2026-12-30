@@ -10,6 +10,7 @@ Falls back to curated Phosphor icons only when no image resource exists on disk.
 
 from __future__ import annotations
 
+import colorsys
 import ctypes
 from ctypes import wintypes
 import hashlib
@@ -133,6 +134,80 @@ def _encode_rgba_png(width: int, height: int, rgba_rows: bytes) -> bytes:
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
     idat = zlib.compress(rgba_rows, 6)
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", idat) + chunk(b"IEND", b"")
+
+
+def _decode_png(data: bytes) -> list[tuple[int, int, int, int]] | None:
+    """Pixels of an 8-bit RGB or RGBA PNG; `None` for the rarer kinds."""
+    if len(data) < 33 or data[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    width, height, depth, kind, _, _, interlaced = struct.unpack(">IIBBBBB", data[16:29])
+    if depth != 8 or kind not in (2, 6) or interlaced or width * height > 512 * 512:
+        return None
+    packed, pos = b"", 8
+    while pos + 8 <= len(data):
+        size = struct.unpack(">I", data[pos : pos + 4])[0]
+        if data[pos + 4 : pos + 8] == b"IDAT":
+            packed += data[pos + 8 : pos + 8 + size]
+        pos += size + 12
+    raw = zlib.decompress(packed)
+    bpp = 4 if kind == 6 else 3
+    stride = width * bpp
+    if len(raw) < (stride + 1) * height:
+        return None
+    pixels: list[tuple[int, int, int, int]] = []
+    above = bytearray(stride)
+    for y in range(height):
+        start = y * (stride + 1)
+        method, line = raw[start], bytearray(raw[start + 1 : start + 1 + stride])
+        for i in range(stride if method else 0):
+            left = line[i - bpp] if i >= bpp else 0
+            up = above[i]
+            corner = above[i - bpp] if i >= bpp else 0
+            if method == 1:
+                guess = left
+            elif method == 2:
+                guess = up
+            elif method == 3:
+                guess = (left + up) // 2
+            else:
+                p = left + up - corner
+                guess = min((left, up, corner), key=lambda v: abs(p - v))
+            line[i] = (line[i] + guess) & 0xFF
+        above = line
+        for x in range(0, stride, bpp):
+            pixels.append((line[x], line[x + 1], line[x + 2], line[x + 3] if bpp == 4 else 255))
+    return pixels
+
+
+# For icons without a colour of their own.
+_TINTS = ("#FF5CA8", "#FF7A59", "#F5B83D", "#34C77B", "#2BC4C4", "#4DA3FF", "#7C6BFF", "#A66BFF")
+
+
+def icon_tint(icon_path: str | None, app_key: str) -> str:
+    """The icon's main colour, evened out so it reads on dark and light glass, as `#RRGGBB`."""
+    pixels = None
+    if icon_path:
+        try:
+            pixels = _decode_png(Path(icon_path).read_bytes())
+        except (OSError, zlib.error, struct.error):
+            pass
+    weights = [0.0] * 24
+    colourful = 0
+    for r, g, b, a in pixels or ():
+        h, s, v = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+        if a > 128 and s > 0.3 and v > 0.25:
+            weights[int(h * 24) % 24] += s * v
+            colourful += 1
+    if colourful < 40:
+        return _TINTS[hashlib.sha1(app_key.encode("utf-8")).digest()[0] % len(_TINTS)]
+    hue = (weights.index(max(weights)) + 0.5) / 24
+    lightness = 0.6
+    r, g, b = colorsys.hls_to_rgb(hue, lightness, 0.85)
+    # Blues and purples look darker than other hues at the same lightness.
+    while 0.21 * r + 0.72 * g + 0.07 * b < 0.5 and lightness < 0.72:
+        lightness += 0.02
+        r, g, b = colorsys.hls_to_rgb(hue, lightness, 0.85)
+    return f"#{round(r * 255):02X}{round(g * 255):02X}{round(b * 255):02X}"
 
 
 def _extract_icon_handle(path: str, index: int = 0, size: int = 48) -> int | None:
@@ -319,6 +394,14 @@ class IconCache:
         self.icon_dir = Path(data_dir) / "icons"
         self.icon_dir.mkdir(parents=True, exist_ok=True)
         self._mem: dict[tuple[str, str, str], str | None] = {}
+        self._tints: dict[tuple[str, str | None], str] = {}
+
+    def get_tint(self, app_key: str, icon_path: str | None) -> str:
+        """The colour an app is shown in."""
+        key = (app_key, icon_path)
+        if key not in self._tints:
+            self._tints[key] = icon_tint(icon_path, app_key)
+        return self._tints[key]
 
     def get_icon_path(
         self,

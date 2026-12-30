@@ -2,6 +2,25 @@
 
 All notable changes to Volume Mixer are listed here. Versions follow [Semantic Versioning](https://semver.org) as described in the README's *Versioning* section.
 
+## [1.3.0] - 2026-12-30
+
+### Added
+
+- **Switch output and microphone from the taskbar**: Click your output or microphone at the top of the popup or notch page to list the connected devices, then click one to make it Windows' default, including for calls. **Change output** and **Change microphone** in the taskbar right-click menu open the lists directly.
+- Switching output while Duck others is on restores app volumes on the old output first, then ducks the apps on the new one. A Master level above 100% drops back to the new output's own level, so a boost never carries over to headphones.
+
+### Changed
+
+- **New look everywhere**: The taskbar item, hover preview, popup, notch tiles and notch page are redrawn with coloured icon badges, clear switches and far less text. Each app is shown in its own icon's main colour. Colours no longer depend on Fenn's accent, except on the sliders, which Fenn draws itself.
+- **One place for everything**: The Settings panel is gone. Your output, microphone, **Duck others** and **Boost** are at the top of the popup and page, and the amounts to choose from appear once a switch is on.
+- The boost limit is picked from `150%`, `200%`, `300%`, `400%` and `600%` instead of a slider. A limit you set earlier is kept until you pick another.
+- Filters and search appear only when there are more than four apps, or while one is in use.
+- The notch page's *Unmute all* button is gone: *Reset* also unmutes, and *Unmute all apps* is still in the right-click menu.
+
+### Fixed
+
+- Discord's separate media process is now shown as **Discord**, with its name and icon.
+
 ## [1.1.0] - 2026-12-10
 
 ### Added
@@ -27,6 +46,7 @@ All notable changes to Volume Mixer are listed here. Versions follow [Semantic V
 
 - Initial public release: a per-app Windows audio mixer with real app icons, live VU peak meters, smart ducking, sticky taskbar pins, and taskbar quick controls.
 
+[1.3.0]: https://github.com/oscard-06/fenn-volume_mixer/compare/v1.1.0...v1.3.0
 [1.1.0]: https://github.com/oscard-06/fenn-volume_mixer/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/oscard-06/fenn-volume_mixer/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/oscard-06/fenn-volume_mixer/releases/tag/v1.0.0

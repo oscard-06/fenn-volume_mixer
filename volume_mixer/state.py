@@ -9,7 +9,7 @@ from typing import Any, Callable, Protocol
 
 from .app_icons import IconCache, resolve_fallback_icon
 from .booster import AudioBooster
-from .wasapi import AudioBackend, RawEndpoint, RawSession, SESSION_STATE_ACTIVE
+from .models import SESSION_STATE_ACTIVE, AudioBackend, RawDevice, RawEndpoint, RawSession
 
 
 FILTER_MODES = ("All", "Playing", "Pinned", "Muted")
@@ -20,6 +20,7 @@ MAX_BOOST_LIMIT_PCT = 600
 DEFAULT_BOOST_LIMIT_PCT = 200
 MAX_BAR_PINS = 3
 _BACKEND_DRAG_INTERVAL_S = 0.025
+_DEVICE_READ_INTERVAL_S = 1.0
 
 
 class SettingsStore(Protocol):
@@ -46,7 +47,7 @@ class AppChannel:
     exe_name: str
     icon_path: str | None
     fallback_icon: str
-    session_count: int = 1
+    tint: str
     offline: bool = False
     pin_index: int | None = None
     boosted: bool = False
@@ -72,10 +73,15 @@ class MixerSnapshot:
     search_query: str
     boost_enabled: bool = False
     boost_limit_pct: int = DEFAULT_BOOST_LIMIT_PCT
-    boost_limit_slider_value: int = DEFAULT_BOOST_LIMIT_PCT
     boost_supported: bool = True
-    boost_active_count: int = 0
-    settings_open: bool = False
+    devices: tuple[RawDevice, ...] = ()
+    device_picker: str | None = None
+    device_error: bool = False
+
+    @property
+    def max_volume(self) -> float:
+        """Where the sliders end: 1.0, or more while boost is on."""
+        return self.boost_limit_pct / 100.0 if self.boost_enabled else 1.0
 
 
 def _clamp01(value: float) -> float:
@@ -133,7 +139,11 @@ class MixerController:
             self.boost_limit_pct: int = max(MIN_BOOST_LIMIT_PCT, min(MAX_BOOST_LIMIT_PCT, int(round(raw_limit))))
         else:
             self.boost_limit_pct = DEFAULT_BOOST_LIMIT_PCT
-        self.settings_open: bool = False
+
+        self.device_picker: str | None = None  # "output", "input" or None (collapsed)
+        self._device_error: bool = False
+        self._devices: tuple[RawDevice, ...] = ()
+        self._devices_read_at: float | None = None
 
         self.filter_mode: str = saved.get("filter_mode", "All")
         if self.filter_mode not in FILTER_MODES:
@@ -192,10 +202,6 @@ class MixerController:
         elif not is_open:
             self._locked_order.clear()
         self._ui_open = bool(is_open)
-
-    def clear_locked_order(self) -> None:
-        """Allows the next refresh to sort apps freshly (e.g. after explicit Refresh)."""
-        self._locked_order.clear()
 
     def is_dragging(self) -> bool:
         """True while the user is actively sliding any volume thumb."""
@@ -345,7 +351,7 @@ class MixerController:
                     exe_name=str(meta.get("exe_name") or "Standby"),
                     icon_path=icon_path,
                     fallback_icon=str(meta.get("fallback_icon") or "app-window"),
-                    session_count=0,
+                    tint=self._icons.get_tint(key, icon_path),
                     offline=True,
                     pin_index=idx,
                 )
@@ -428,9 +434,17 @@ class MixerController:
 
         return master_vol, app_overrides
 
+    def _refresh_devices(self, now: float) -> None:
+        """Re-reads the device list at most once a second, and only while a panel shows it."""
+        last = self._devices_read_at
+        if last is None or (self._ui_open and now - last >= _DEVICE_READ_INTERVAL_S):
+            self._devices = tuple(self._backend.read_devices())
+            self._devices_read_at = now
+
     def refresh(self) -> MixerSnapshot:
         """Reads live WASAPI state, reconciles ducking, boost & locks, and builds a snapshot."""
         now = self._clock()
+        self._refresh_devices(now)
         raw = self._backend.read_snapshot()
         reconciled_vols = self._reconcile_ducking(raw.sessions)
         self._last_endpoint = raw
@@ -479,7 +493,7 @@ class MixerController:
                     exe_name=_exe_label(s),
                     icon_path=icon_path,
                     fallback_icon=fallback_icon,
-                    session_count=s.session_count,
+                    tint=self._icons.get_tint(s.app_key, icon_path),
                     offline=False,
                     pin_index=pin_pos.get(s.app_key),
                     boosted=is_boosted and not ov_muted,
@@ -493,7 +507,6 @@ class MixerController:
 
         filtered = self._apply_filters(apps, pinned_apps)
         active_count = sum(1 for a in apps if a.playing and not a.muted)
-        boost_active_count = sum(1 for a in apps if a.boosted) + (1 if (master_vol > 1.005 and not raw.master_muted) else 0)
 
         snap = MixerSnapshot(
             device_id=raw.device_id,
@@ -512,10 +525,10 @@ class MixerController:
             search_query=self.search_query,
             boost_enabled=self.boost_enabled,
             boost_limit_pct=self.boost_limit_pct,
-            boost_limit_slider_value=int(round(self._slider_value("boost_limit", float(self.boost_limit_pct)))),
             boost_supported=self.boost_supported,
-            boost_active_count=boost_active_count,
-            settings_open=self.settings_open,
+            devices=self._devices,
+            device_picker=self.device_picker,
+            device_error=self._device_error,
         )
         self.last_snapshot = snap
         return snap
@@ -705,18 +718,37 @@ class MixerController:
         self._backend.set_app_muted(app_key, not cur)
         return self.refresh()
 
-    def toggle_settings(self, open_state: bool | None = None) -> MixerSnapshot:
-        """Opens or closes the Volume Mixer settings panel."""
-        self.settings_open = (not self.settings_open) if open_state is None else bool(open_state)
+    def set_device_picker(self, kind: str | None) -> MixerSnapshot:
+        """Expands the `"output"` or `"input"` device list, or collapses it with `None`."""
+        self.device_picker = kind
+        self._device_error = False
         if self.last_snapshot is None:
             return self.refresh()
-        snap = replace(self.last_snapshot, settings_open=self.settings_open)
+        snap = replace(self.last_snapshot, device_picker=kind, device_error=False)
         self.last_snapshot = snap
         return snap
 
+    def set_default_device(self, device_id: str) -> MixerSnapshot:
+        """Makes a listed device Windows' default output or input."""
+        device = next((d for d in self._devices if d.device_id == device_id), None)
+        if device is None:
+            return self.last_snapshot or self.refresh()
+        if not device.is_input and not device.is_default:
+            # Windows keeps app volumes per output: undo ducking here, refresh() re-ducks on the new one.
+            self.restore_ducked()
+            # Never carry a >100% Master boost over to e.g. headphones.
+            self._master_boost = 1.0
+            self._edit_locks.clear()
+        ok = device.is_default or self._backend.set_default_device(device_id)
+        self._device_error = not ok
+        if ok:
+            self.device_picker = None
+        self._devices_read_at = None
+        return self.refresh()
+
     def set_boost_enabled(self, enabled: bool) -> MixerSnapshot:
         """Enables or disables >100% volume boost; safely restores native audio when turned off."""
-        target = bool(enabled)
+        target = bool(enabled) and self.boost_supported
         if target == self.boost_enabled:
             return self.last_snapshot or self.refresh()
         self.boost_enabled = target
@@ -728,32 +760,9 @@ class MixerController:
         self._save_settings()
         return self.refresh()
 
-    def set_boost_limit(self, limit_pct: int, is_commit: bool = True) -> MixerSnapshot:
-        """Sets the maximum allowed volume boost percentage (`125%`–`600%`), anchoring thumb during drag."""
-        clamped = max(MIN_BOOST_LIMIT_PCT, min(MAX_BOOST_LIMIT_PCT, int(round(limit_pct))))
-        if not is_commit:
-            if "boost_limit" not in self._drag_anchors:
-                self._drag_anchors["boost_limit"] = float(self.boost_limit_pct)
-        else:
-            self._drag_anchors.pop("boost_limit", None)
-
-        self.boost_limit_pct = clamped
-        max_v = self.max_volume
-        if self._master_boost > max_v:
-            self._master_boost = max_v if max_v > 1.005 else 1.0
-        for key in list(self._app_boosts):
-            if self._app_boosts[key] > max_v:
-                self._app_boosts[key] = max_v
-
-        if not is_commit and self.last_snapshot is not None:
-            patched = replace(
-                self.last_snapshot,
-                boost_limit_pct=self.boost_limit_pct,
-                boost_limit_slider_value=int(round(self._slider_value("boost_limit", float(self.boost_limit_pct)))),
-            )
-            self.last_snapshot = patched
-            return patched
-
+    def set_boost_limit(self, limit_pct: int) -> MixerSnapshot:
+        """Sets how far above 100% volumes may go; louder ones come down to it."""
+        self.boost_limit_pct = max(MIN_BOOST_LIMIT_PCT, min(MAX_BOOST_LIMIT_PCT, int(limit_pct)))
         self._save_settings()
         return self.refresh()
 
@@ -813,11 +822,6 @@ class MixerController:
                 self._backend.set_app_volume(key, _round_vol(baseline * scale))
         self._save_settings()
         return self.refresh()
-
-    def cycle_duck_percent(self) -> MixerSnapshot:
-        """Cycles attenuation level between 30%, 50%, and 70%."""
-        idx = (DUCK_PRESETS.index(self.duck_percent) + 1) % len(DUCK_PRESETS)
-        return self.set_duck_percent(DUCK_PRESETS[idx])
 
     def set_filter(self, mode: str) -> MixerSnapshot:
         """Changes the active app filter tab."""

@@ -13,7 +13,7 @@ import threading
 import fenn
 from volume_mixer.app_icons import IconCache
 from volume_mixer.booster import WasapiBooster
-from volume_mixer.state import BOOST_LIMIT_PRESETS, DUCK_PRESETS, FILTER_MODES, MixerController
+from volume_mixer.state import MixerController
 from volume_mixer.views import build_bar, build_page, build_popup, build_preview, build_tile
 from volume_mixer.wasapi import WasapiMixer
 
@@ -119,12 +119,12 @@ def _on_audio_changed(msg: dict) -> None:
 def _on_taskbar(msg: dict) -> None:
     _sync_polling_cadence()
     if msg.get("on"):
-        render(refresh=False)
+        render()
 
 
 @app.on_message("theme")
 def _on_theme(msg: dict) -> None:
-    render(refresh=False)
+    render()
 
 
 @app.on_message("layout")
@@ -132,7 +132,7 @@ def _on_layout(msg: dict) -> None:
     target = msg.get("target")
     if target in _layout_dims:
         _layout_dims[target] = (msg.get("width"), msg.get("height"))
-    render(refresh=False)
+    render()
 
 
 @app.on_message("page_open")
@@ -143,8 +143,8 @@ def _on_page_open(msg: dict) -> None:
 
 @app.on_message("page_close")
 def _on_page_close(msg: dict) -> None:
-    if controller.settings_open and not (app.taskbar and app.popup_open):
-        controller.toggle_settings(False)
+    if not (app.taskbar and app.popup_open):
+        controller.set_device_picker(None)
     _sync_polling_cadence()
 
 
@@ -156,8 +156,8 @@ def _on_popup_open(msg: dict) -> None:
 
 @app.on_message("popup_close")
 def _on_popup_close(msg: dict) -> None:
-    if controller.settings_open and not app.page_open:
-        controller.toggle_settings(False)
+    if not app.page_open:
+        controller.set_device_picker(None)
     _sync_polling_cadence()
 
 
@@ -177,14 +177,14 @@ def _on_bar_scroll(msg: dict) -> None:
     delta = float(msg.get("delta", 0.0))
     if delta:
         controller.step_master_volume(delta)
-        render(refresh=False)
+        render()
 
 
 @app.on_message("bar_click")
 def _on_bar_click(msg: dict) -> None:
     if msg.get("button") == "middle":
         controller.toggle_master_mute()
-        render(refresh=False)
+        render()
 
 
 @app.on_message("hotkey")
@@ -199,140 +199,75 @@ def _on_shutdown(msg: dict) -> None:
     controller.shutdown_cleanup()
 
 
+def _number(value) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _pick_device_from_menu(kind: str) -> None:
+    controller.set_device_picker(kind)
+    app.open_popup()
+
+
+def _open_page() -> None:
+    app.close_popup()
+    app.show()
+
+
+def _show_all() -> None:
+    controller.set_filter("All")
+    controller.set_search_query("")
+
+
+# What a click on each control does. The same ids are used on every surface.
+_CLICKS = {
+    "mute:master": controller.toggle_master_mute,
+    "duck_toggle": controller.toggle_duck,
+    "boost_toggle": lambda: controller.set_boost_enabled(not controller.boost_enabled),
+    "unmute_all": controller.unmute_all_apps,
+    "reset_all": controller.reset_all_volumes,
+    "clear_filters": _show_all,
+    "sound_settings": lambda: app.open("ms-settings:sound"),
+    "open_page": _open_page,
+}
+
+# The same for ids that name what they act on, such as "pin:<app>" or "duck:50".
+_CLICKS_ON = {
+    "mute": controller.toggle_app_mute,
+    "pin": controller.toggle_pin,
+    "device": controller.set_default_device,
+    "dev": lambda kind: controller.set_device_picker(None if controller.device_picker == kind else kind),
+    "menu": _pick_device_from_menu,
+    "filter": controller.set_filter,
+    "duck": lambda percent: controller.set_duck_percent(int(percent)),
+    "boost": lambda percent: controller.set_boost_limit(int(percent)),
+}
+
+
 @app.on_message("event")
 def _on_event(msg: dict) -> None:
     eid = str(msg.get("id", ""))
-    kind = msg.get("kind", "click")
-    val = msg.get("value")
+    kind, _, target = eid.partition(":")
 
-    if eid == "vol:master":
-        if isinstance(val, (int, float)):
-            is_commit = kind == "commit"
-            controller.set_master_volume(float(val), is_commit=is_commit)
-            render(refresh=False, interactive_only=not is_commit)
-        return
-
-    if eid in ("mute:master", "menu:mute_master"):
-        controller.toggle_master_mute()
-        render(refresh=False)
-        return
-
-    if eid.startswith("vol:"):
-        app_key = eid[4:]
-        if isinstance(val, (int, float)):
-            is_commit = kind == "commit"
-            controller.set_app_volume(app_key, float(val), is_commit=is_commit)
-            render(refresh=False, interactive_only=not is_commit)
-        return
-
-    if eid.startswith("mute:"):
-        controller.toggle_app_mute(eid[5:])
-        render(refresh=False)
-        return
-
-    if eid.startswith("pin:"):
-        controller.toggle_pin(eid[4:])
-        render(refresh=False)
-        return
-
-    if eid in ("duck_toggle", "act:duck_toggle", "menu:duck_toggle"):
-        explicit = bool(val) if eid == "duck_toggle" and isinstance(val, bool) else None
-        controller.toggle_duck(explicit)
-        render(refresh=False)
-        return
-
-    if eid == "duck_cycle":
-        controller.cycle_duck_percent()
-        render(refresh=False)
-        return
-
-    if eid == "duck_preset":
-        idx = val.get("index") if isinstance(val, dict) else val
-        if isinstance(idx, int) and 0 <= idx < len(DUCK_PRESETS):
-            controller.set_duck_percent(DUCK_PRESETS[idx])
-            render(refresh=False)
-        return
-
-    if eid == "filter_mode":
-        if isinstance(val, dict) and val.get("label") in FILTER_MODES:
-            controller.set_filter(val["label"])
-        elif isinstance(val, int) and 0 <= val < len(FILTER_MODES):
-            controller.set_filter(FILTER_MODES[val])
-        render(refresh=False)
+    if kind == "vol":
+        level = _number(msg.get("value"))
+        if level is not None:
+            done = msg.get("kind") == "commit"
+            if target == "master":
+                controller.set_master_volume(level, is_commit=done)
+            else:
+                controller.set_app_volume(target, level, is_commit=done)
+            render(interactive_only=not done)
         return
 
     if eid == "search_query":
-        controller.set_search_query("" if val is None else str(val))
-        render(refresh=False)
+        controller.set_search_query(str(msg.get("value") or ""))
+    elif eid in _CLICKS:
+        _CLICKS[eid]()
+    elif target and kind in _CLICKS_ON:
+        _CLICKS_ON[kind](target)
+    else:
         return
-
-    if eid == "clear_filters":
-        controller.set_filter("All")
-        controller.set_search_query("")
-        render(refresh=False)
-        return
-
-    if eid in ("act:unmute_all", "menu:unmute_all"):
-        controller.unmute_all_apps()
-        render(refresh=False)
-        return
-
-    if eid in ("act:reset_all", "menu:reset_all"):
-        controller.reset_all_volumes()
-        render(refresh=False)
-        return
-
-    if eid == "act:refresh":
-        controller.clear_locked_order()
-        render(refresh=True)
-        return
-
-    if eid == "act:settings":
-        controller.toggle_settings()
-        render(refresh=False)
-        return
-
-    if eid == "act:settings_close":
-        controller.toggle_settings(False)
-        render(refresh=False)
-        return
-
-    if eid == "menu:settings":
-        controller.toggle_settings(True)
-        render(refresh=True)
-        if app.taskbar:
-            app.open_popup()
-        else:
-            app.show()
-        return
-
-    if eid in ("boost_toggle", "menu:boost_toggle"):
-        explicit = bool(val) if eid == "boost_toggle" and isinstance(val, bool) else (not controller.boost_enabled)
-        controller.set_boost_enabled(explicit)
-        render(refresh=False)
-        return
-
-    if eid == "boost_limit_preset":
-        idx = val.get("index") if isinstance(val, dict) else val
-        if isinstance(idx, int) and 0 <= idx < len(BOOST_LIMIT_PRESETS):
-            controller.set_boost_limit(BOOST_LIMIT_PRESETS[idx])
-            render(refresh=False)
-        return
-
-    if eid == "boost_limit_slider":
-        if isinstance(val, (int, float)):
-            controller.set_boost_limit(int(round(val)), is_commit=(kind == "commit"))
-            render(refresh=False)
-        return
-
-    if eid in ("act:sound_settings", "menu:sound_settings"):
-        app.open("ms-settings:sound")
-        return
-
-    if eid in ("act:open_page", "menu:open_page"):
-        app.close_popup()
-        render(refresh=True)
-        app.show()
+    render()
 
 
 if __name__ == "__main__":
