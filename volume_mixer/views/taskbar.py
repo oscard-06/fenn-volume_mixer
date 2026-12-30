@@ -92,7 +92,7 @@ def _preview_app(app: AppChannel, width: float) -> dict:
 def _preview_line(
     icon: dict, name: str, volume: float, muted: bool, peak: float, color: str, width: float
 ) -> dict:
-    w = width - 26 - 14
+    w = width - 26 - 20
     value = kit.percent(volume, muted)
     right = w - kit.text_width(value, 13)
     bars = [] if muted else kit.level_bars(right - 26, 9, peak, color, 12)

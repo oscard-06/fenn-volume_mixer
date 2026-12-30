@@ -40,7 +40,7 @@ def output_card(snap: MixerSnapshot, width: float) -> dict:
     """The output in use, which opens the list of outputs, and the Master level."""
     inner = width - 2 * _CARD_PADDING
     color = master_color(snap)
-    head_w = inner - 36 - kit.ICON_BUTTON - 24
+    head_w = inner - 36 - kit.ICON_BUTTON - 32
     value = kit.percent(snap.master_volume, snap.master_muted)
     value_w = kit.text_width(value, 20)
     name_w = head_w - value_w - 34
@@ -205,10 +205,11 @@ def app_card(app: AppChannel, width: float, max_volume: float) -> dict:
     """One app: icon, name, level, mute and pin, with its slider below."""
     inner = width - 2 * _CARD_PADDING
     color = app_color(app)
-    head_w = inner - 30 - 2 * kit.ICON_BUTTON - 34
+    buttons = 1 if app.offline else 2
+    head_w = inner - 30 - buttons * (kit.ICON_BUTTON + 8) - 18
     value = "Not playing" if app.offline else kit.percent(app.volume, app.muted)
     value_size = 12 if app.offline else 14
-    right = head_w - 2 - kit.text_width(value, value_size)
+    right = head_w - 6 - kit.text_width(value, value_size)
     shapes = [
         fenn.label(head_w - 2, 15, value, size=value_size, color="dim" if app.offline else color, anchor="end",
                    bold=not app.offline)

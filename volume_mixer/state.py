@@ -537,14 +537,14 @@ class MixerController:
         self, apps: list[AppChannel], pinned_apps: list[AppChannel]
     ) -> list[AppChannel]:
         if self.filter_mode == "Pinned":
-            # Include offline pinned standbys in the Pinned tab so users can manage or unpin them.
             out = list(pinned_apps)
         elif self.filter_mode == "Playing":
             out = [a for a in apps if a.playing]
         elif self.filter_mode == "Muted":
             out = [a for a in apps if a.muted]
         else:
-            out = list(apps)
+            # Pinned apps that are closed come last, so they can still be unpinned.
+            out = apps + [a for a in pinned_apps if a.offline]
 
         q = self.search_query.strip().lower()
         if q:

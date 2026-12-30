@@ -2,6 +2,22 @@
 
 All notable changes to Volume Mixer are listed here. Versions follow [Semantic Versioning](https://semver.org) as described in the README's *Versioning* section.
 
+## [1.3.1] - 2026-12-30
+
+### Security
+
+- A malformed app icon can no longer make the plugin use a huge amount of memory. Icon files are now checked for size and dimensions before they are read for an app's colour.
+
+### Fixed
+
+- Pinned apps that are closed are always listed, last and dimmed, so they can be unpinned. In 1.3.0 they were out of reach with four apps or fewer.
+- The mute button on the output card and the lines in the hover preview no longer run slightly past their edge.
+- Status icons no longer crowd the percentage, and closed apps have more room for their name.
+
+### Documentation
+
+- The README is corrected throughout, and its pictures show the new design.
+
 ## [1.3.0] - 2026-12-30
 
 ### Added
@@ -46,6 +62,7 @@ All notable changes to Volume Mixer are listed here. Versions follow [Semantic V
 
 - Initial public release: a per-app Windows audio mixer with real app icons, live VU peak meters, smart ducking, sticky taskbar pins, and taskbar quick controls.
 
+[1.3.1]: https://github.com/oscard-06/fenn-volume_mixer/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/oscard-06/fenn-volume_mixer/compare/v1.1.0...v1.3.0
 [1.1.0]: https://github.com/oscard-06/fenn-volume_mixer/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/oscard-06/fenn-volume_mixer/compare/v1.0.0...v1.0.1

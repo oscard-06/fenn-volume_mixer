@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import struct
 import tempfile
+import tracemalloc
 import unittest
 import zlib
 
@@ -254,6 +255,8 @@ class VolumeMixerTests(unittest.TestCase):
         snap = self.ctrl.refresh()
         self.assertEqual([a.key for a in snap.pinned_apps], ["app:discord:2", "app:spotify:1"])
         self.assertTrue(snap.pinned_apps[0].offline)
+        # With few apps there is no "Pinned" filter to click, so it must be unpinnable from the full list.
+        self.assertIn("pin:app:discord:2", _collect_ids(build_popup(snap)[0]))
         # Unpinned bar uses native segments; pinning switches to custom view with real app icons.
         bar = build_bar(snap)
         self.assertIn("view", bar)
@@ -543,6 +546,25 @@ class VolumeMixerTests(unittest.TestCase):
         self.assertRegex(fallback, r"^#[0-9A-F]{6}$")
         self.assertEqual(icon_tint(png(128, 128, 128), "app:grey"), fallback)
         self.assertEqual(icon_tint(str(broken), "app:grey"), fallback)
+
+        # Sizes that would ask for huge buffers, and data far larger than its picture, are harmless.
+        def crafted(width: int, height: int, raw: bytes) -> bytes:
+            header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+            body = zlib.compress(raw)
+            return (
+                b"\x89PNG\r\n\x1a\n"
+                + struct.pack(">I", 13) + b"IHDR" + header + bytes(4)
+                + struct.pack(">I", len(body)) + b"IDAT" + body + bytes(4)
+            )
+
+        bomb = crafted(8, 8, bytes(50_000_000))
+        for data in (crafted(2**31, 0, b""), crafted(0, 2**31, b""), crafted(2**20, 1, b""), bomb):
+            broken.write_bytes(data)
+            tracemalloc.start()
+            self.assertEqual(icon_tint(str(broken), "app:grey"), fallback)
+            peak = tracemalloc.get_traced_memory()[1]
+            tracemalloc.stop()
+            self.assertLess(peak, 10_000_000)
 
     def test_live_windows_wasapi_and_system_icon_extraction(self) -> None:
         audio_dll = os.path.expandvars(r"%SystemRoot%\System32\AudioSrv.Dll")

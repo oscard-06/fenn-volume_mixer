@@ -141,7 +141,9 @@ def _decode_png(data: bytes) -> list[tuple[int, int, int, int]] | None:
     if len(data) < 33 or data[:8] != b"\x89PNG\r\n\x1a\n":
         return None
     width, height, depth, kind, _, _, interlaced = struct.unpack(">IIBBBBB", data[16:29])
-    if depth != 8 or kind not in (2, 6) or interlaced or width * height > 512 * 512:
+    if depth != 8 or kind not in (2, 6) or interlaced:
+        return None
+    if not (0 < width <= 512 and 0 < height <= 512):
         return None
     packed, pos = b"", 8
     while pos + 8 <= len(data):
@@ -149,10 +151,12 @@ def _decode_png(data: bytes) -> list[tuple[int, int, int, int]] | None:
         if data[pos + 4 : pos + 8] == b"IDAT":
             packed += data[pos + 8 : pos + 8 + size]
         pos += size + 12
-    raw = zlib.decompress(packed)
     bpp = 4 if kind == 6 else 3
     stride = width * bpp
-    if len(raw) < (stride + 1) * height:
+    expected = (stride + 1) * height
+    # Never unpack more than the picture's size calls for: app icons are not ours to trust.
+    raw = zlib.decompressobj().decompress(packed, expected)
+    if len(raw) < expected:
         return None
     pixels: list[tuple[int, int, int, int]] = []
     above = bytearray(stride)
@@ -179,6 +183,7 @@ def _decode_png(data: bytes) -> list[tuple[int, int, int, int]] | None:
     return pixels
 
 
+_MAX_ICON_BYTES = 4 * 1024 * 1024
 # For icons without a colour of their own.
 _TINTS = ("#FF5CA8", "#FF7A59", "#F5B83D", "#34C77B", "#2BC4C4", "#4DA3FF", "#7C6BFF", "#A66BFF")
 
@@ -188,7 +193,9 @@ def icon_tint(icon_path: str | None, app_key: str) -> str:
     pixels = None
     if icon_path:
         try:
-            pixels = _decode_png(Path(icon_path).read_bytes())
+            with open(icon_path, "rb") as f:
+                data = f.read(_MAX_ICON_BYTES + 1)
+            pixels = _decode_png(data) if len(data) <= _MAX_ICON_BYTES else None
         except (OSError, zlib.error, struct.error):
             pass
     weights = [0.0] * 24
